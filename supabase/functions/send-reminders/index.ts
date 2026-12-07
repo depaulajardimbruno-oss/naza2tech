@@ -1,4 +1,8 @@
-// Lembrete de escala 24h antes do evento, via WhatsApp.
+// Lembretes via WhatsApp (de hora em hora):
+//   1. Escala: 24h antes do evento, para quem está escalado (pendente ou confirmado).
+//   2. Agenda do mês: quem ainda não marcou nada numa agenda aberta cujo prazo
+//      vence em até 2 dias (RPC agenda_reminders_due; 1 lembrete por pessoa/agenda,
+//      travado por agenda_reminder_log). Só na Evolution (na Meta exigiria template).
 // Chamado por pg_cron de hora em hora (ver migration da Fase 3). Protegido por
 // CRON_SECRET para não virar um endpoint público que qualquer um pode disparar.
 //
@@ -10,6 +14,19 @@
 // header apikey). Confira contra a versão real da instância ao conectar.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+
+/** "10h", "8h30" */
+const hourBR = (t: string) => {
+  const [h, m] = t.slice(0, 5).split(":");
+  return `${Number(h)}h${m === "00" ? "" : m}`;
+};
+/** "domingo, 10/jan" */
+function dayShort(date: string) {
+  const d = new Date(`${date}T12:00:00Z`);
+  const wd = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: "UTC" }).format(d);
+  const mon = new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" }).format(d).replace(".", "");
+  return `${wd}, ${Number(date.slice(8))}/${mon}`;
+}
 
 Deno.serve(async (req) => {
   const cronSecret = Deno.env.get("CRON_SECRET");
@@ -65,7 +82,7 @@ Deno.serve(async (req) => {
   const { data: schedules, error } = await supabase
     .from("schedules")
     .select(
-      "id, member:ministry_members(profile:profiles(phone, full_name)), role:ministry_roles(name), event:events(title, event_date, start_time), ministry:ministries(name)"
+      "id, member:ministry_members(profile:profiles(phone, full_name)), role:ministry_roles(name), event:events(title, event_date, start_time, arrival_time, notes), ministry:ministries(name)"
     )
     .eq("published", true)
     .in("status", ["pendente", "confirmado"])
@@ -80,7 +97,8 @@ Deno.serve(async (req) => {
   let sent = 0;
   for (const s of schedules ?? []) {
     if (sentIds.has(s.id) || !s.event) continue;
-    const starts = new Date(`${s.event.event_date}T${s.event.start_time}`);
+    // Horário de Brasília (sem horário de verão desde 2019).
+    const starts = new Date(`${s.event.event_date}T${s.event.start_time}-03:00`);
     const hoursUntil = (starts.getTime() - now.getTime()) / 3600_000;
     if (hoursUntil < 23 || hoursUntil > 25) continue; // o range do .lte/.gte acima é por dia, não por hora
 
@@ -93,7 +111,12 @@ Deno.serve(async (req) => {
     const time = s.event.start_time.slice(0, 5);
     const ministry = s.ministry?.name ?? "";
     const role = s.role?.name ?? "";
-    const text = `Lembrete${first ? ", " + first : ""}: amanhã você está escalado(a) em *${s.event.title}* às ${time} (${ministry} · ${role}).`;
+    const arrival = s.event.arrival_time ? `Chegada: ${hourBR(s.event.arrival_time)} · ` : "";
+    const text =
+      `*Lembrete · amanhã você serve*\nOi${first ? ", " + first : ""}! Amanhã é seu dia no ${ministry}.\n` +
+      `${s.event.title} · ${dayShort(s.event.event_date)}\n${arrival}início às ${hourBR(s.event.start_time)}\nFunção: ${role}` +
+      (s.event.notes ? `\n${s.event.notes}` : "") +
+      `\n\nSe tiver um imprevisto, responda *NÃO* que avisamos o líder na hora.`;
 
     let ok = false;
     let err: string | null = null;
@@ -109,7 +132,38 @@ Deno.serve(async (req) => {
     if (ok) sent++;
   }
 
-  return new Response(JSON.stringify({ checked: schedules?.length ?? 0, sent }), {
+  // ---------- 2) Agenda do mês: prazo chegando ----------
+  let agendaSent = 0;
+  if (provider === "evolution") {
+    const appUrl = Deno.env.get("APP_URL") || "https://naza2tech.vercel.app";
+    const { data: due } = await supabase.rpc("agenda_reminders_due");
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(now);
+    for (const a of due ?? []) {
+      let digits = String(a.phone).replace(/\D/g, "");
+      if (digits.length > 11 && digits.startsWith("55")) digits = digits.slice(2);
+      if (digits.length < 10) continue;
+      const first = String(a.full_name ?? "").split(" ")[0];
+      const days = Math.round((Date.parse(a.deadline) - Date.parse(today)) / 86_400_000);
+      const when = days <= 0 ? "Hoje fecha" : days === 1 ? "Amanhã fecha" : `Faltam ${days} dias para fechar`;
+      const monthName = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(new Date(`${a.month}T12:00:00Z`));
+      const text =
+        `${first ? first + ", " : ""}${when.charAt(0).toLowerCase() + when.slice(1)} a agenda de ${monthName} do ${a.ministry_name} e você ainda não marcou. ` +
+        `Sem resposta, entendemos que você não está disponível.\n${appUrl}/disponibilidade`;
+      let ok = false;
+      let err: string | null = null;
+      try {
+        const r = await send(`55${digits}`, text, []);
+        ok = r.ok;
+        if (!ok) err = `HTTP ${r.status}: ${(await r.text().catch(() => "")).slice(0, 300)}`;
+      } catch (e) {
+        err = e instanceof Error ? e.message : "erro desconhecido";
+      }
+      await supabase.from("agenda_reminder_log").insert({ window_id: a.window_id, profile_id: a.profile_id, ok, error: err });
+      if (ok) agendaSent++;
+    }
+  }
+
+  return new Response(JSON.stringify({ checked: schedules?.length ?? 0, sent, agendaSent }), {
     headers: { "Content-Type": "application/json" },
   });
 });

@@ -77,3 +77,12 @@ export function dateTimeBR(iso: string) {
     new Date(iso)
   );
 }
+
+/** "Sáb 23/jan · 19h" — rótulo curto (mensagens de WhatsApp, listas no celular). */
+export function shortWhen(date: string, time: string) {
+  const d = new Date(`${date}T12:00:00`);
+  const wd = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(d).replace(".", "");
+  const mon = new Intl.DateTimeFormat("pt-BR", { month: "short" }).format(d).replace(".", "");
+  const [h, m] = hhmm(time).split(":");
+  return `${wd.charAt(0).toUpperCase() + wd.slice(1)} ${Number(date.slice(8))}/${mon} · ${Number(h)}h${m === "00" ? "" : m}`;
+}

@@ -1,29 +1,37 @@
 /**
- * DISPONIBILIDADE (voluntário): marca quando NÃO pode servir.
- * Sem marcação = disponível. Três jeitos de marcar:
- *   1. Períodos fora (férias, viagem)      -> todos os eventos entre as datas
- *   2. Cultos fixos que não serve           -> toda ocorrência do culto
- *   3. Evento a evento (próximas 8 semanas) -> "Posso / Não posso"
- * O líder vê isso ao montar a escala (aviso, não bloqueio) e em Pendências.
+ * DISPONIBILIDADE (voluntário).
+ *
+ * 1. AGENDAS ABERTAS: quando o líder abre o mês (agenda_windows), a pessoa marca
+ *    "Posso / Não posso" em cada evento, separado por ministério (uma aba por agenda:
+ *    ?agenda=<window id>). A escala sugerida usa só quem marcou Posso.
+ *    Avisa quando marcou Posso em dois ministérios no mesmo horário.
+ * 2. PERÍODOS FORA (férias, viagem): todos os eventos entre as datas.
+ * 3. CULTOS FIXOS que não serve: toda ocorrência do culto.
+ * O líder vê tudo isso ao montar a escala.
  */
 import { Trash2Icon } from "lucide-react";
 import { requireSession } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { formatDay, hhmm, todayBR } from "@/lib/format";
+import { hhmm, todayBR } from "@/lib/format";
 import { removeUnavailability, setTemplateUnavailable } from "@/lib/actions/availability";
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/layout/empty-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/forms/action-button";
 import { ActionSwitch } from "@/components/forms/action-switch";
-import { EventToggle, PeriodForm } from "@/components/availability/availability-controls";
+import { PeriodForm } from "@/components/availability/availability-controls";
+import { AgendaRows, type AgendaRow } from "@/components/availability/agenda-rows";
+import Link from "next/link";
+import { cn } from "@/lib/utils";
+import { monthTitle, shortWhen } from "@/lib/format";
+import { shortDate } from "@/lib/support";
 
 const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const weekday = (date: string) => new Date(`${date}T12:00:00`).getDay();
 const ddmmyy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 
-export default async function DisponibilidadePage() {
+export default async function DisponibilidadePage({ searchParams }: PageProps<"/disponibilidade">) {
+  const sp = await searchParams;
   const s = await requireSession();
   const supabase = await createClient();
   const today = todayBR();
@@ -41,15 +49,14 @@ export default async function DisponibilidadePage() {
     );
 
   const inMine = `ministry_id.is.null,ministry_id.in.(${ministryIds.join(",")})`;
-  const [{ data: events }, { data: templates }, { data: mine }, { data: scheduled }] = await Promise.all([
+  const [{ data: windows }, { data: templates }, { data: mine }, { data: answers }] = await Promise.all([
     supabase
-      .from("events")
-      .select("id, title, event_date, start_time, ministry:ministries(name)")
-      .or(inMine)
-      .gte("event_date", today)
-      .lte("event_date", todayBR(56))
-      .order("event_date")
-      .order("start_time"),
+      .from("agenda_windows")
+      .select("id, ministry_id, month, deadline")
+      .in("ministry_id", ministryIds)
+      .is("closed_at", null)
+      .gte("deadline", today)
+      .order("month"),
     supabase
       .from("event_templates")
       .select("id, title, weekday, start_time, ministry:ministries(name)")
@@ -61,46 +68,113 @@ export default async function DisponibilidadePage() {
       .from("unavailability")
       .select("id, kind, event_id, template_id, starts_on, ends_on, reason")
       .eq("profile_id", s.userId),
-    supabase
-      .from("schedules")
-      .select("event_id")
-      .in(
-        "ministry_member_id",
-        s.memberships.map((m) => m.id)
-      )
-      .eq("published", true),
+    supabase.from("availability_responses").select("ministry_id, event_id, available").eq("profile_id", s.userId),
   ]);
 
-  const rows = mine ?? [];
-  const periods = rows
+  const marks = mine ?? [];
+  const periods = marks
     .filter((u) => u.kind === "periodo" && u.ends_on! >= today)
     .sort((a, b) => a.starts_on!.localeCompare(b.starts_on!));
-  const offTemplates = new Set(rows.filter((u) => u.kind === "recorrente").map((u) => u.template_id));
-  const offEvents = new Set(rows.filter((u) => u.kind === "evento").map((u) => u.event_id));
-  const scheduledEvents = new Set((scheduled ?? []).map((x) => x.event_id));
+  const offTemplates = new Set(marks.filter((u) => u.kind === "recorrente").map((u) => u.template_id));
   // Mesma chave do banco: título + dia da semana + horário de início.
   const offTemplateKeys = new Set(
     (templates ?? []).filter((t) => offTemplates.has(t.id)).map((t) => `${t.title}|${t.weekday}|${t.start_time}`)
   );
 
-  const list = (events ?? []).map((e) => {
-    const period = periods.find((p) => e.event_date >= p.starts_on! && e.event_date <= p.ends_on!);
-    const byTemplate = offTemplateKeys.has(`${e.title}|${weekday(e.event_date)}|${e.start_time}`);
-    const note = period
-      ? `No período ${period.reason ? `"${period.reason}"` : `${ddmmyy(period.starts_on!)} a ${ddmmyy(period.ends_on!)}`}`
-      : byTemplate
-        ? "Culto fixo marcado acima"
-        : null;
-    return { ...e, locked: !!note, note, unavailable: !!note || offEvents.has(e.id), scheduled: scheduledEvents.has(e.id) };
-  });
-  const offCount = list.filter((e) => e.unavailable).length;
+  // ---- Agendas abertas: eventos de cada uma ----
+  const nameOf = new Map(s.memberships.map((m) => [m.ministry_id, m.ministry.name]));
+  const wins = await Promise.all(
+    (windows ?? []).map(async (w) => {
+      const [y, mo] = w.month.split("-").map(Number);
+      const end = `${w.month.slice(0, 7)}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`;
+      const { data } = await supabase.rpc("ministry_events", {
+        p_ministry: w.ministry_id,
+        p_from: w.month < today ? today : w.month,
+        p_to: end,
+      });
+      return { ...w, name: nameOf.get(w.ministry_id) ?? "Ministério", events: data ?? [] };
+    })
+  );
+  const multiMonth = new Set(wins.map((w) => w.month)).size > 1;
+  const answerOf = new Map((answers ?? []).map((a) => [`${a.ministry_id}|${a.event_id}`, a.available]));
+  const current = wins.find((w) => w.id === sp.agenda) ?? wins[0];
+
+  let rows: AgendaRow[] = [];
+  if (current) {
+    // "Posso" em OUTRA agenda no mesmo horário (mesmo evento ou mesmo dia e hora).
+    const yesElsewhere = new Map<string, string>();
+    for (const w of wins) {
+      if (w.ministry_id === current.ministry_id) continue;
+      for (const e of w.events)
+        if (answerOf.get(`${w.ministry_id}|${e.id}`) === true) yesElsewhere.set(`${e.event_date}|${e.start_time}`, w.name);
+    }
+    rows = current.events.map((e) => {
+      const period = periods.find((p) => e.event_date >= p.starts_on! && e.event_date <= p.ends_on!);
+      const byTemplate = offTemplateKeys.has(`${e.title}|${weekday(e.event_date)}|${e.start_time}`);
+      return {
+        eventId: e.id,
+        day: shortWhen(e.event_date, e.start_time),
+        title: e.title,
+        value: answerOf.get(`${current.ministry_id}|${e.id}`) ?? null,
+        clash: yesElsewhere.get(`${e.event_date}|${e.start_time}`) ?? null,
+        note: period
+          ? `Você marcou que está fora: ${period.reason || `${ddmmyy(period.starts_on!)} a ${ddmmyy(period.ends_on!)}`}`
+          : byTemplate
+            ? "Você marcou que não serve neste culto fixo"
+            : null,
+      };
+    });
+  }
+  const done = rows.filter((r) => r.value !== null).length;
 
   return (
     <>
-      <PageHeader
-        title="Disponibilidade"
-        description="Marque só quando NÃO puder servir. Sem marcação, você está disponível. Seus líderes veem isso ao montar a escala."
-      />
+      {current ? (
+        <section className="mb-10 space-y-4">
+          <div className="space-y-1">
+            <h1 className="font-display text-[28px] leading-tight tracking-tight md:text-[32px]">
+              {monthTitle(current.month.slice(0, 7)).split(" ")[0]}: quando você pode servir?
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Responda até {shortDate(current.deadline)} · {done} de {rows.length} marcados. Sem resposta, o líder entende que você não pode.
+            </p>
+          </div>
+          {wins.length > 1 && (
+            <div role="tablist" aria-label="Agendas abertas" className="flex flex-wrap gap-1 rounded-full bg-accent p-1">
+              {wins.map((w) => (
+                <Link
+                  key={w.id}
+                  role="tab"
+                  aria-selected={w.id === current.id}
+                  href={`?agenda=${w.id}`}
+                  scroll={false}
+                  className={cn(
+                    "flex-1 rounded-full px-4 py-2 text-center text-sm font-medium text-muted-foreground",
+                    w.id === current.id && "bg-card text-foreground shadow-xs"
+                  )}
+                >
+                  {w.name}
+                  {multiMonth ? ` · ${monthTitle(w.month.slice(0, 7)).slice(0, 3).toLowerCase()}` : ""}
+                </Link>
+              ))}
+            </div>
+          )}
+          {rows.length ? (
+            <AgendaRows ministryId={current.ministry_id} rows={rows} />
+          ) : (
+            <EmptyState title="Nenhum evento nesta agenda" />
+          )}
+          <p className="text-xs text-muted-foreground">Cada toque já fica salvo. Você pode mudar até o prazo.</p>
+        </section>
+      ) : (
+        <PageHeader
+          title="Disponibilidade"
+          description="Nenhuma agenda aberta agora. Quando o líder abrir o mês, você recebe um aviso no WhatsApp e marca aqui."
+        />
+      )}
+
+      <h2 className="mb-1 text-xl">Quando você está fora</h2>
+      <p className="mb-4 text-sm text-muted-foreground">Vale para todos os ministérios. Seus líderes veem isso ao montar a escala.</p>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -171,43 +245,6 @@ export default async function DisponibilidadePage() {
         </Card>
       </div>
 
-      <h2 className="mb-3 mt-8 flex items-center gap-2 text-xl">
-        Próximas 8 semanas
-        {offCount > 0 && <Badge variant="destructive">{offCount} indisponível(is)</Badge>}
-      </h2>
-      {list.length ? (
-        <ul className="space-y-2">
-          {list.map((e) => (
-            <li
-              key={e.id}
-              className={
-                "flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 " +
-                (e.unavailable ? "border-destructive/40" : "") +
-                (e.locked ? " opacity-80" : "")
-              }
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-medium first-letter:uppercase">
-                  {formatDay(e.event_date)} · {hhmm(e.start_time)}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {e.title}
-                  {e.ministry?.name && ` · ${e.ministry.name}`}
-                </p>
-                {e.note && <p className="text-xs text-warning-ink">{e.note}</p>}
-                {e.scheduled && (
-                  <p className="text-xs text-muted-foreground">
-                    Você já está escalado: para avisar ausência, use &quot;Não posso&quot; em Minhas escalas.
-                  </p>
-                )}
-              </div>
-              <EventToggle eventId={e.id} unavailable={e.unavailable} locked={e.locked} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <EmptyState title="Nenhum evento nas próximas 8 semanas" />
-      )}
     </>
   );
 }

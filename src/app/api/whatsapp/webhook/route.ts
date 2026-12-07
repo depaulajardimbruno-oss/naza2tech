@@ -11,6 +11,12 @@
  *     e POST assinado (X-Hub-Signature-256 com META_WA_APP_SECRET).
  * A resposta do bot sai pelo mesmo provedor por onde a mensagem chegou.
  *
+ * Regras da resposta:
+ *   SIM  -> confirma a convocação pendente mais recente.
+ *   NÃO  -> recusa a convocação pendente mais recente; sem pendente, vale como
+ *           "tive um imprevisto" para a escala CONFIRMADA das próximas 48h.
+ *   Toda recusa avisa o líder e o vice do ministério na hora.
+ *
  * Sem sessão: autenticação é o token/assinatura acima, por isso usa o cliente
  * admin direto, fora do padrão "requireAdmin() antes" de lib/supabase/admin.ts.
  *
@@ -23,10 +29,13 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendWhatsApp, type WhatsAppProvider } from "@/lib/whatsapp";
 import { phoneDigits, samePhone } from "@/lib/phone";
+import { APP_URL, firstName, notifyLeaders } from "@/lib/notify";
+import { dayShort, hourBR } from "@/lib/schedule-notify";
+import { todayBR } from "@/lib/format";
 
 // "confirmar" e "nao posso" também são os textos dos botões do template da Meta.
 const CONFIRM_WORDS = ["sim", "confirmo", "confirmar", "vou", "ok", "certo", "pode confirmar"];
-const DECLINE_WORDS = ["nao", "não", "nao posso", "não posso", "nao vou", "não vou", "cancelar"];
+const DECLINE_WORDS = ["nao", "nao posso", "nao vou", "cancelar", "imprevisto", "tive um imprevisto"];
 
 type Incoming = { from: string; text: string };
 
@@ -124,50 +133,82 @@ async function handleReply({ from, text }: Incoming, provider: WhatsAppProvider)
   // Telefone é gravado formatado "(19) 99999-9999" e não tem índice normalizado;
   // como a equipe é pequena, filtra pelos 4 últimos dígitos (contíguos depois do
   // hífen) e confere em código (samePhone tolera o 9º dígito).
-  const { data: candidates } = await admin.from("profiles").select("id, phone").ilike("phone", `%${digits.slice(-4)}`);
+  const { data: candidates } = await admin.from("profiles").select("id, phone, full_name").ilike("phone", `%${digits.slice(-4)}`);
   const profile = candidates?.find((p) => samePhone(p.phone ?? "", digits));
   if (!profile) return;
+  const first = firstName(profile.full_name);
 
   const normalized = normalize(text);
   const isConfirm = CONFIRM_WORDS.includes(normalized);
   const isDecline = DECLINE_WORDS.includes(normalized);
   if (!isConfirm && !isDecline) {
-    await reply("Não entendi — responda *SIM* para confirmar ou *NAO* se não puder ir.");
+    await reply("Não entendi. Responda *SIM* para confirmar ou *NÃO* se não puder ir.");
     return;
   }
 
+  const select =
+    "id, ministry_id, status, member:ministry_members!inner(profile_id), role:ministry_roles(name), ministry:ministries(name), event:events!inner(title, event_date, start_time)";
   const { data: pending } = await admin
     .from("schedules")
-    .select("id, ministry_id, member:ministry_members!inner(profile_id)")
+    .select(select)
     .eq("member.profile_id", profile.id)
     .eq("status", "pendente")
     .eq("published", true)
+    .gte("event.event_date", todayBR())
     .order("created_at", { ascending: false })
     .limit(1);
-  const schedule = pending?.[0];
+  let schedule = pending?.[0];
+  let lastMinute = false;
+
+  // "Tive um imprevisto": NÃO sem convocação pendente cancela a confirmada das próximas 48h.
+  if (!schedule && isDecline) {
+    const { data: soon } = await admin
+      .from("schedules")
+      .select(select)
+      .eq("member.profile_id", profile.id)
+      .eq("status", "confirmado")
+      .eq("published", true)
+      .gte("event.event_date", todayBR())
+      .lte("event.event_date", todayBR(2));
+    schedule = (soon ?? []).sort((x, y) =>
+      (x.event.event_date + x.event.start_time).localeCompare(y.event.event_date + y.event.start_time),
+    )[0];
+    lastMinute = !!schedule;
+  }
   if (!schedule) {
     await reply("Não encontrei nenhuma escala sua aguardando resposta no momento.");
     return;
   }
 
-  // shortcut: any até a migration 20261118210000 ser aplicada e os tipos
-  // regenerados (respond_to_schedule_as ainda não existe em types/database.ts).
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rpc = admin.rpc.bind(admin) as unknown as (fn: string, args: object) => Promise<{ error: any }>;
-  const { error } = await rpc("respond_to_schedule_as", {
+  const { error } = await admin.rpc("respond_to_schedule_as", {
     p_profile_id: profile.id,
     p_schedule_id: schedule.id,
     p_status: isConfirm ? "confirmado" : "recusado",
-    p_reason: isConfirm ? null : "Respondido via WhatsApp (sem motivo detalhado)",
-    p_swap: false,
+    p_reason: isConfirm ? undefined : lastMinute ? "Imprevisto (avisou pelo WhatsApp)" : "Respondeu NÃO pelo WhatsApp",
+    p_swap: !isConfirm && lastMinute,
   });
 
+  const ev = schedule.event;
+  const when = `${dayShort(ev.event_date)}, ${hourBR(ev.start_time)}`;
+  let leaders = 0;
+  if (!error && !isConfirm) {
+    leaders = await notifyLeaders(
+      schedule.ministry_id,
+      (leader) =>
+        `${lastMinute ? "*Imprevisto* · " : ""}${schedule.ministry?.name ?? "Escala"}\nOi${leader ? " " + leader : ""}! ${profile.full_name} não pode ir em *${ev.title}* (${when}) como ${schedule.role?.name ?? "voluntário(a)"}.\nEscolha outra pessoa: ${APP_URL}/lider/${schedule.ministry_id}/escalas?mes=${ev.event_date.slice(0, 7)}`,
+    );
+  }
+
   await reply(
-    error ? "Não consegui registrar sua resposta agora, tente pelo site." : isConfirm ? "Prontinho, presença confirmada! ✅" : "Ok, avisei o líder. 🙏"
+    error
+      ? "Não consegui registrar sua resposta agora, tente pelo app."
+      : isConfirm
+        ? `Presença confirmada. Obrigado${first ? ", " + first : ""}! Na véspera você recebe um lembrete.`
+        : `Tudo bem${first ? ", " + first : ""}. ${leaders ? "Avisamos o líder" : "O líder vai ver no app"} para escolher outra pessoa.`,
   );
 
   if (!error) {
-    revalidatePath(`/lider/${schedule.ministry_id}/pendencias`);
+    revalidatePath(`/lider/${schedule.ministry_id}`, "layout");
     revalidatePath("/minha-agenda");
     revalidatePath("/agenda");
     revalidatePath("/dashboard");

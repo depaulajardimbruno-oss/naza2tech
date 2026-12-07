@@ -20,7 +20,8 @@ import { requireLeaderOf, requireSession } from "@/lib/auth/session";
 import { friendlyError, type ActionState } from "./types";
 import { formatDay, hhmm } from "@/lib/format";
 import { unavailabilityLabel } from "@/lib/availability";
-import { sendWhatsAppNotice, whatsappConfigured } from "@/lib/whatsapp";
+import { notifyPublishedRows, SCHEDULE_NOTIFY_SELECT } from "@/lib/schedule-notify";
+import { firstName } from "@/lib/notify";
 
 export type ScheduleState = ActionState & { warning?: string };
 
@@ -117,40 +118,9 @@ export async function removeSchedule(id: string, ministryId: string): Promise<Ac
   return { ok: "Removido da escala." };
 }
 
-/** Avisa cada escalado por WhatsApp que foi publicado; registra em notification_log. */
-async function notifyPublished(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  rows: {
-    id: string;
-    member: { profile: { phone: string | null; full_name: string } | null } | null;
-    role: { name: string } | null;
-    event: { title: string; event_date: string; start_time: string } | null;
-    ministry: { name: string } | null;
-  }[]
-) {
-  if (!whatsappConfigured()) return;
-  for (const r of rows) {
-    const phone = r.member?.profile?.phone;
-    if (!phone || !r.event) continue;
-    const first = (r.member?.profile?.full_name ?? "").split(" ")[0];
-    const day = formatDay(r.event.event_date);
-    const time = hhmm(r.event.start_time);
-    const ministry = r.ministry?.name ?? "";
-    const role = r.role?.name ?? "";
-    const sent = await sendWhatsAppNotice(phone, {
-      template: "escala_publicada",
-      params: [first || "voluntário(a)", r.event.title, day, time, ministry, role],
-      text: `Oi${first ? " " + first : ""}! Você foi escalado(a) para *${r.event.title}* em ${day} às ${time} (${ministry} · ${role}).\n\nResponda *SIM* para confirmar ou *NAO* se não puder ir.`,
-    });
-    await supabase
-      .from("notification_log")
-      .insert({ schedule_id: r.id, kind: "pendente", channel: "whatsapp", ok: sent.ok, error: sent.error ?? null });
-  }
-}
-
 /** Publica todos os rascunhos do ministério naquele evento. */
 export async function publishEvent(ministryId: string, eventId: string): Promise<ActionState> {
-  await requireLeaderOf(ministryId);
+  const session = await requireLeaderOf(ministryId);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("schedules")
@@ -158,12 +128,10 @@ export async function publishEvent(ministryId: string, eventId: string): Promise
     .eq("ministry_id", ministryId)
     .eq("event_id", eventId)
     .eq("published", false)
-    .select(
-      "id, member:ministry_members(profile:profiles(phone, full_name)), role:ministry_roles(name), event:events(title, event_date, start_time), ministry:ministries(name)"
-    );
+    .select(SCHEDULE_NOTIFY_SELECT);
   if (error) return { error: friendlyError(error.message) };
   refresh(ministryId);
-  await notifyPublished(supabase, data ?? []);
+  await notifyPublishedRows(supabase, data ?? [], firstName(session.profile.full_name));
   return { ok: `Escala publicada (${data?.length ?? 0}). A equipe já pode confirmar.` };
 }
 

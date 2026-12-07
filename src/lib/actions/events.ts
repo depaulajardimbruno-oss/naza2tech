@@ -1,14 +1,14 @@
 "use server";
 /**
  * Actions de EVENTOS (agenda da igreja).
- * - ministryId nulo  => evento geral da igreja (só ADM).
+ * - ministryId nulo  => evento geral da igreja (ADM ou Secretaria).
  * - ministryId       => evento do ministério (ADM ou líder dele).
  * O RLS (policy events_write) repete essa regra no banco.
  */
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { requireAdmin, requireLeaderOf, requireSession } from "@/lib/auth/session";
+import { requireCalendarManager, requireLeaderOf, requireSession } from "@/lib/auth/session";
 import { friendlyError, type ActionState } from "./types";
 import { blockersMessage } from "./blockers";
 
@@ -23,7 +23,7 @@ const eventSchema = z.object({
 
 export async function createEvent(_p: ActionState, fd: FormData): Promise<ActionState> {
   const ministryId = String(fd.get("ministry_id") ?? "") || null;
-  const session = ministryId ? await requireLeaderOf(ministryId) : await requireAdmin();
+  const session = ministryId ? await requireLeaderOf(ministryId) : await requireCalendarManager();
 
   const parsed = eventSchema.safeParse({
     title: fd.get("title"),
@@ -50,6 +50,7 @@ export async function createEvent(_p: ActionState, fd: FormData): Promise<Action
 
   revalidatePath("/agenda");
   revalidatePath("/admin/eventos");
+  revalidatePath("/secretaria");
   if (ministryId) revalidatePath(`/lider/${ministryId}/eventos`);
   return { ok: "Evento criado." };
 }

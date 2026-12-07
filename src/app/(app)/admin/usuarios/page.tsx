@@ -89,6 +89,7 @@ export default async function UsuariosPage({ searchParams }: PageProps<"/admin/u
                   {u.full_name || "(sem nome)"}
                 </Link>{" "}
                 {u.id === s.userId && <Badge variant="outline">você</Badge>}
+                {u.role_global === "secretaria" && <Badge>Secretaria</Badge>}
               </TableCell>
               <TableCell className="text-muted-foreground">
                 {displayEmail(u.email)}
