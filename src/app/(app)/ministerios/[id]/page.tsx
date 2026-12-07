@@ -23,7 +23,7 @@ export default async function MinisterioPage({ params }: PageProps<"/ministerios
   return (
     <>
       <PageHeader title={ministry.name} description={ministry.description ?? undefined} />
-      <h2 className="mb-2 font-semibold">Equipe</h2>
+      <h2 className="mb-2 text-lg">Equipe</h2>
       <Table>
         <TableHeader>
           <TableRow>

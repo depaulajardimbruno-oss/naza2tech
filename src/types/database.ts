@@ -24,6 +24,50 @@ export type Database = {
   }
   public: {
     Tables: {
+      event_templates: {
+        Row: {
+          active: boolean
+          created_at: string
+          end_time: string | null
+          id: string
+          ministry_id: string | null
+          notes: string | null
+          start_time: string
+          title: string
+          weekday: number
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          end_time?: string | null
+          id?: string
+          ministry_id?: string | null
+          notes?: string | null
+          start_time: string
+          title: string
+          weekday: number
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          end_time?: string | null
+          id?: string
+          ministry_id?: string | null
+          notes?: string | null
+          start_time?: string
+          title?: string
+          weekday?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_templates_ministry_id_fkey"
+            columns: ["ministry_id"]
+            isOneToOne: false
+            referencedRelation: "ministries"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       events: {
         Row: {
           arrival_time: string | null
@@ -441,6 +485,64 @@ export type Database = {
           },
         ]
       }
+      unavailability: {
+        Row: {
+          created_at: string
+          ends_on: string | null
+          event_id: string | null
+          id: string
+          kind: Database["public"]["Enums"]["unavailability_kind"]
+          profile_id: string
+          reason: string | null
+          starts_on: string | null
+          template_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          ends_on?: string | null
+          event_id?: string | null
+          id?: string
+          kind: Database["public"]["Enums"]["unavailability_kind"]
+          profile_id?: string
+          reason?: string | null
+          starts_on?: string | null
+          template_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          ends_on?: string | null
+          event_id?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["unavailability_kind"]
+          profile_id?: string
+          reason?: string | null
+          starts_on?: string | null
+          template_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "unavailability_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "unavailability_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "unavailability_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "event_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -467,6 +569,19 @@ export type Database = {
           starts_at: string
         }[]
       }
+      event_unavailability: {
+        Args: { p_event_ids: string[] }
+        Returns: {
+          ends_on: string | null
+          event_id: string
+          kind: Database["public"]["Enums"]["unavailability_kind"]
+          profile_id: string
+          reason: string | null
+          starts_on: string | null
+          template_title: string | null
+        }[]
+      }
+      leads_person: { Args: { p_profile: string }; Returns: boolean }
       is_admin: { Args: never; Returns: boolean }
       is_any_leader: { Args: never; Returns: boolean }
       is_any_member: { Args: never; Returns: boolean }
@@ -522,6 +637,7 @@ export type Database = {
     Enums: {
       global_role: "admin" | "user"
       schedule_status: "pendente" | "confirmado" | "recusado"
+      unavailability_kind: "evento" | "periodo" | "recorrente"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -634,6 +750,7 @@ export const Constants = {
     Enums: {
       global_role: ["admin", "user"],
       schedule_status: ["pendente", "confirmado", "recusado"],
+      unavailability_kind: ["evento", "periodo", "recorrente"],
     },
   },
 } as const

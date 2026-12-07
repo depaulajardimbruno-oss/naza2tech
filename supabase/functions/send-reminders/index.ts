@@ -1,6 +1,10 @@
-// Lembrete de escala 24h antes do evento, via WhatsApp (Evolution API).
+// Lembrete de escala 24h antes do evento, via WhatsApp.
 // Chamado por pg_cron de hora em hora (ver migration da Fase 3). Protegido por
 // CRON_SECRET para não virar um endpoint público que qualquer um pode disparar.
+//
+// Provedor por WHATSAPP_PROVIDER (secret da função): "evolution" (padrão) manda
+// texto livre; "meta" manda o template aprovado `lembrete_escala`. É a mesma
+// regra de src/lib/whatsapp.ts, repetida aqui porque Deno não importa de src/.
 //
 // shortcut: o payload do sendText segue a Evolution API v2 ({ number, text },
 // header apikey). Confira contra a versão real da instância ao conectar.
@@ -14,11 +18,37 @@ Deno.serve(async (req) => {
     return new Response("unauthorized", { status: 401 });
   }
 
+  const provider = Deno.env.get("WHATSAPP_PROVIDER") === "meta" ? "meta" : "evolution";
   const evolutionUrl = Deno.env.get("EVOLUTION_API_URL");
   const evolutionKey = Deno.env.get("EVOLUTION_API_KEY");
   const evolutionInstance = Deno.env.get("EVOLUTION_INSTANCE");
-  if (!evolutionUrl || !evolutionKey || !evolutionInstance) {
-    return new Response("WhatsApp não configurado", { status: 200 });
+  const metaToken = Deno.env.get("META_WA_TOKEN");
+  const metaPhoneId = Deno.env.get("META_WA_PHONE_NUMBER_ID");
+  const metaVersion = Deno.env.get("META_GRAPH_VERSION") || "v24.0";
+  const metaLang = Deno.env.get("META_WA_TEMPLATE_LANG") || "pt_BR";
+  const ready = provider === "meta" ? !!metaToken && !!metaPhoneId : !!evolutionUrl && !!evolutionKey && !!evolutionInstance;
+  if (!ready) return new Response("WhatsApp não configurado", { status: 200 });
+
+  // Template da Meta: parâmetro não aceita vazio nem quebra de linha.
+  const param = (v: string) => ({ type: "text", text: v.replace(/\s+/g, " ").trim() || "-" });
+  function send(to: string, text: string, params: string[]) {
+    if (provider === "meta") {
+      return fetch(`https://graph.facebook.com/${metaVersion}/${metaPhoneId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${metaToken}` },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to,
+          type: "template",
+          template: { name: "lembrete_escala", language: { code: metaLang }, components: [{ type: "body", parameters: params.map(param) }] },
+        }),
+      });
+    }
+    return fetch(`${evolutionUrl}/message/sendText/${evolutionInstance}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: evolutionKey! },
+      body: JSON.stringify({ number: to, text }),
+    });
   }
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -56,20 +86,21 @@ Deno.serve(async (req) => {
 
     const phone = s.member?.profile?.phone;
     if (!phone) continue;
-    const digits = phone.replace(/\D/g, "");
+    let digits = phone.replace(/\D/g, "");
+    if (digits.length > 11 && digits.startsWith("55")) digits = digits.slice(2);
+    if (digits.length < 10) continue;
     const first = (s.member?.profile?.full_name ?? "").split(" ")[0];
-    const text = `Lembrete${first ? ", " + first : ""}: amanhã você está escalado(a) em *${s.event.title}* às ${s.event.start_time.slice(0, 5)} (${s.ministry?.name ?? ""} · ${s.role?.name ?? ""}).`;
+    const time = s.event.start_time.slice(0, 5);
+    const ministry = s.ministry?.name ?? "";
+    const role = s.role?.name ?? "";
+    const text = `Lembrete${first ? ", " + first : ""}: amanhã você está escalado(a) em *${s.event.title}* às ${time} (${ministry} · ${role}).`;
 
     let ok = false;
     let err: string | null = null;
     try {
-      const r = await fetch(`${evolutionUrl}/message/sendText/${evolutionInstance}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", apikey: evolutionKey },
-        body: JSON.stringify({ number: `55${digits}`, text }),
-      });
+      const r = await send(`55${digits}`, text, [first || "voluntário(a)", s.event.title, time, ministry, role]);
       ok = r.ok;
-      if (!ok) err = `HTTP ${r.status}`;
+      if (!ok) err = `HTTP ${r.status}: ${(await r.text().catch(() => "")).slice(0, 300)}`;
     } catch (e) {
       err = e instanceof Error ? e.message : "erro desconhecido";
     }

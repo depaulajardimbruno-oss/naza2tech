@@ -1,7 +1,8 @@
 /**
  * Badge — etiqueta de status.
  * Variantes extras `success` e `warning` são usadas para o status das escalas
- * (verde = confirmado, amarelo = pendente, destructive = recusado).
+ * (verde = confirmado, âmbar = pendente, destructive = recusado).
+ * Fundo tingido + texto escuro do mesmo tom (contraste ≥ 4,5:1).
  */
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -12,12 +13,12 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-transparent bg-primary text-primary-foreground",
+        default: "border-transparent bg-accent text-accent-foreground",
         secondary: "border-transparent bg-secondary text-secondary-foreground",
-        destructive: "border-transparent bg-destructive text-white",
-        outline: "text-foreground",
-        success: "border-transparent bg-success text-white",
-        warning: "border-transparent bg-warning text-black",
+        destructive: "border-transparent bg-danger-tint text-danger-ink",
+        outline: "border-input text-foreground",
+        success: "border-transparent bg-success-tint text-success-ink",
+        warning: "border-transparent bg-warning-tint text-warning-ink",
       },
     },
     defaultVariants: { variant: "default" },

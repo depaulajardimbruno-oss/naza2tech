@@ -7,6 +7,8 @@
  * Rascunhos (published=false) só o líder vê; ao publicar, a equipe vê e responde.
  * Período: ?semanas=6 (padrão) ou 12.
  * ADM também vê "Outras pessoas" no seletor: ao escalar, a pessoa entra na equipe.
+ * DISPONIBILIDADE: cada evento mostra "N de M disponíveis"; no seletor, quem marcou
+ * que não pode vai para o grupo "Indisponíveis" (com o motivo). Escalar mesmo assim gera aviso.
  */
 import Link from "next/link";
 import { Trash2Icon, SendIcon } from "lucide-react";
@@ -15,6 +17,7 @@ import { requireScalesEnabled } from "@/lib/auth/scales";
 import { getSession } from "@/lib/auth/session";
 import { removeSchedule, publishEvent } from "@/lib/actions/schedules";
 import { formatDay, hhmm, todayBR } from "@/lib/format";
+import { unavailabilityByEvent } from "@/lib/availability";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,15 +67,18 @@ export default async function EscalasPage({
     ]);
 
   const eventIds = (events ?? []).map((e) => e.id);
-  const { data: schedules } = eventIds.length
-    ? await supabase
+  const [{ data: schedules }, unavailable] = await Promise.all([
+    eventIds.length
+    ? supabase
         .from("schedules")
         .select(
           "id, event_id, ministry_member_id, status, published, decline_reason, swap_requested, role:ministry_roles(name), member:ministry_members(profile:profiles(full_name, nickname))",
         )
         .eq("ministry_id", ministryId)
         .in("event_id", eventIds)
-    : { data: [] };
+    : Promise.resolve({ data: [] }),
+    unavailabilityByEvent(supabase, eventIds),
+  ]);
 
   const byEvent = new Map<string, NonNullable<typeof schedules>>();
   for (const s of schedules ?? [])
@@ -82,6 +88,7 @@ export default async function EscalasPage({
     .filter((m) => m.profile?.active !== false)
     .map((m) => ({
       id: m.id,
+      profileId: m.profile_id,
       name: m.profile?.nickname || m.profile?.full_name || "?",
       defaultRoleId: m.ministry_role_id,
     }))
@@ -99,6 +106,7 @@ export default async function EscalasPage({
       .sort((a, b) => a.full_name.localeCompare(b.full_name, "pt-BR")))
       options.push({
         id: `p:${p.id}`,
+        profileId: p.id,
         name: p.nickname || p.full_name,
         defaultRoleId: null,
         outside: true,
@@ -132,6 +140,11 @@ export default async function EscalasPage({
         const drafts = team.filter((s) => !s.published).length;
         // quem já está neste evento não aparece de novo no "Pessoa…"
         const taken = new Set(team.map((s) => s.ministry_member_id));
+        // Disponibilidade da equipe neste evento (só quem é da equipe conta no "N de M").
+        const off = unavailable.get(e.id) ?? new Map<string, string>();
+        const teamOpts = options.filter((o) => !o.outside);
+        const availableCount = teamOpts.filter((o) => !off.has(o.profileId)).length;
+        const memberProfile = new Map(options.map((o) => [o.id, o.profileId]));
         return (
           <Card key={e.id}>
             <CardHeader className="pb-2">
@@ -146,6 +159,15 @@ export default async function EscalasPage({
                     {e.end_time ? `–${hhmm(e.end_time)}` : ""}
                   </span>
                 </span>
+                <span className="flex flex-wrap items-center gap-2">
+                {teamOpts.length > 0 && (
+                  <Badge
+                    variant={availableCount === teamOpts.length ? "success" : availableCount * 2 < teamOpts.length ? "warning" : "outline"}
+                    title="Quem não marcou indisponibilidade para este evento"
+                  >
+                    {availableCount} de {teamOpts.length} disponíveis
+                  </Badge>
+                )}
                 {drafts > 0 && (
                   <ActionButton
                     size="sm"
@@ -157,6 +179,7 @@ export default async function EscalasPage({
                     <SendIcon /> Publicar ({drafts})
                   </ActionButton>
                 )}
+                </span>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -176,6 +199,11 @@ export default async function EscalasPage({
                           {" "}
                           · {s.role?.name}
                         </span>
+                        {s.status !== "recusado" && off.has(memberProfile.get(s.ministry_member_id) ?? "") && (
+                          <p className="text-xs text-warning-ink">
+                            Indisponível: {off.get(memberProfile.get(s.ministry_member_id) ?? "")}
+                          </p>
+                        )}
                         {s.status === "recusado" && s.decline_reason && (
                           <p className="text-xs text-muted-foreground">
                             Motivo: {s.decline_reason}
@@ -208,7 +236,9 @@ export default async function EscalasPage({
               <AssignForm
                 ministryId={ministryId}
                 eventId={e.id}
-                members={options.filter((o) => !taken.has(o.id))}
+                members={options
+                  .filter((o) => !taken.has(o.id))
+                  .map((o) => ({ ...o, unavailable: off.get(o.profileId) }))}
                 roles={roles ?? []}
               />
             </CardContent>

@@ -3,7 +3,7 @@
  *
  * 1. Exige sessão (redireciona para /login se não houver).
  * 2. Monta o menu conforme o perfil:
- *    - todos:   Início, Agenda (toda a igreja), Minhas escalas, Conta
+ *    - todos:   Início, Agenda (toda a igreja), Minhas escalas, Disponibilidade, Conta
  *    - líder:   um item por ministério que lidera
  *    - admin:   seção Administração
  * 3. Entrega tudo ao AppShell (client) que só desenha.
@@ -22,6 +22,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     { href: "/dashboard", label: "Início", icon: "dashboard" },
     { href: "/agenda", label: "Agenda", icon: "calendar" },
     { href: "/minha-agenda", label: "Minhas escalas", icon: "user" },
+    { href: "/disponibilidade", label: "Disponibilidade", short: "Disponível", icon: "calendarOff" },
   ];
 
   // Ministérios em que participa (visão de membro). Quem é de um ministério com "visão geral"
