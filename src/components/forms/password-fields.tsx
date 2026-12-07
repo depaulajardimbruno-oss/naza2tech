@@ -47,7 +47,7 @@ export function PasswordFields({ label = "Senha" }: { label?: string }) {
         {PASSWORD_RULES.map((r) => {
           const ok = r.test(pw);
           return (
-            <li key={r.id} className={cn("flex items-center gap-1.5", ok ? "text-success" : "text-muted-foreground")}>
+            <li key={r.id} className={cn("flex items-center gap-1.5", ok ? "text-success-ink" : "text-muted-foreground")}>
               {ok ? <CheckIcon className="size-3.5" /> : <XIcon className="size-3.5" />} {r.label}
             </li>
           );
@@ -66,7 +66,7 @@ export function PasswordFields({ label = "Senha" }: { label?: string }) {
           onChange={(e) => setConfirm(e.target.value)}
         />
         {confirm.length > 0 && (
-          <p className={cn("text-xs", confirm === pw ? "text-success" : "text-destructive")}>
+          <p className={cn("text-xs", confirm === pw ? "text-success-ink" : "text-destructive")}>
             {confirm === pw ? "As senhas conferem." : "As senhas não conferem."}
           </p>
         )}

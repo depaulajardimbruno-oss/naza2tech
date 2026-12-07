@@ -33,7 +33,7 @@ export function EventsList({
     <div className="space-y-6">
       {[...days.entries()].map(([date, items]) => (
         <section key={date}>
-          <h2 className="mb-2 text-sm font-semibold text-muted-foreground first-letter:uppercase">
+          <h2 className="mb-2 font-sans text-sm font-medium tracking-normal text-muted-foreground first-letter:uppercase">
             {formatDay(date)}
           </h2>
           <ul className="divide-y rounded-xl border bg-card">

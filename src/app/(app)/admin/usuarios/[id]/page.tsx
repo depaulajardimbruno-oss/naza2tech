@@ -12,7 +12,8 @@ import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/session";
 import { adminClientConfigured } from "@/lib/supabase/admin";
 import { adminSavePerson } from "@/lib/actions/people";
-import { setUserAdmin, setUserActive, deleteUser } from "@/lib/actions/users";
+import { setUserRole, setUserActive, deleteUser } from "@/lib/actions/users";
+import { ActionSelect } from "@/components/forms/action-select";
 import { DangerZone } from "@/components/forms/danger-zone";
 import { removeMember } from "@/lib/actions/members";
 import { PageHeader } from "@/components/layout/page-header";
@@ -58,6 +59,7 @@ export default async function UserDetailPage({ params }: PageProps<"/admin/usuar
       <PageHeader title={profile.full_name || "(sem nome)"} description={profile.nickname ? `“${profile.nickname}”` : undefined}>
         <div className="flex gap-2">
           {profile.role_global === "admin" && <Badge>ADM</Badge>}
+          {profile.role_global === "secretaria" && <Badge>Secretaria</Badge>}
           {!profile.active && <Badge variant="destructive">Inativo</Badge>}
         </div>
       </PageHeader>
@@ -95,16 +97,27 @@ export default async function UserDetailPage({ params }: PageProps<"/admin/usuar
               )}
             </div>
             <div className="space-y-3 border-t pt-4 text-sm">
-              <div className="flex items-center justify-between">
-                <span>Administrador geral</span>
-                <ActionSwitch
-                  checked={profile.role_global === "admin"}
-                  disabled={isSelf}
-                  action={async (v) => {
-                    "use server";
-                    return setUserAdmin(id, v);
-                  }}
-                />
+              <div className="flex items-center justify-between gap-3">
+                <span>
+                  Papel geral
+                  <span className="block text-xs text-muted-foreground">Secretaria cria eventos e pede apoio aos ministérios.</span>
+                </span>
+                {isSelf ? (
+                  <Badge>Administrador</Badge>
+                ) : (
+                  <ActionSelect
+                    value={profile.role_global === "user" ? null : profile.role_global}
+                    placeholder="Voluntário"
+                    options={[
+                      { id: "secretaria", name: "Secretaria" },
+                      { id: "admin", name: "Administrador" },
+                    ]}
+                    action={async (v) => {
+                      "use server";
+                      return setUserRole(id, (v ?? "user") as "user" | "secretaria" | "admin");
+                    }}
+                  />
+                )}
               </div>
               <div className="flex items-center justify-between">
                 <span>Ativo (pode entrar no app)</span>

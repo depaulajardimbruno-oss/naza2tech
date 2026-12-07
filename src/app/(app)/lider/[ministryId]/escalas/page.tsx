@@ -1,20 +1,26 @@
 /**
  * MONTAR ESCALA (líder/vice) — só abre se o ministério usa escala.
  *
- * Mostra os próximos eventos que o ministério serve:
- *   eventos gerais da igreja (ministry_id nulo) + eventos do próprio ministério.
- * Em cada evento: equipe escalada (status), "+ Escalar" e "Publicar".
+ * Mostra os eventos do mês (?mes=YYYY-MM; padrão: mês atual) que o ministério serve
+ * (RPC ministry_events: do próprio ministério, pedidos de apoio APROVADOS e cultos de rotina).
+ * Topo: "Gerar escala sugerida" (só quem marcou Posso, sem conflito, dividindo a carga)
+ *       e "Publicar o mês" (convoca todos os rascunhos no WhatsApp).
+ * Em cada evento: o que a Secretaria pediu, quem pode, equipe escalada (status), "+ Escalar" e "Publicar".
  * Rascunhos (published=false) só o líder vê; ao publicar, a equipe vê e responde.
- * Período: ?semanas=6 (padrão) ou 12.
  * ADM também vê "Outras pessoas" no seletor: ao escalar, a pessoa entra na equipe.
+ * DISPONIBILIDADE: cada evento mostra "N de M disponíveis"; no seletor, quem marcou
+ * que não pode vai para o grupo "Indisponíveis" (com o motivo). Escalar mesmo assim gera aviso.
  */
 import Link from "next/link";
-import { Trash2Icon, SendIcon } from "lucide-react";
+import { Trash2Icon, SendIcon, SparklesIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { suggestSchedule, publishMonth } from "@/lib/actions/agenda";
+import { rolesText, type SupportRoleRow } from "@/lib/support";
 import { createClient } from "@/lib/supabase/server";
 import { requireScalesEnabled } from "@/lib/auth/scales";
 import { getSession } from "@/lib/auth/session";
 import { removeSchedule, publishEvent } from "@/lib/actions/schedules";
-import { formatDay, hhmm, todayBR } from "@/lib/format";
+import { formatDay, hhmm, monthTitle, shiftMonth, todayBR } from "@/lib/format";
+import { unavailabilityByEvent } from "@/lib/availability";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,23 +39,22 @@ export default async function EscalasPage({
   const { ministryId } = await params;
   await requireScalesEnabled(ministryId);
   const sp = await searchParams;
-  const weeks = sp.semanas === "12" ? 12 : 6;
+  const today = todayBR();
+  const mes = typeof sp.mes === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.mes) ? sp.mes : today.slice(0, 7);
+  const [yy, mm] = mes.split("-").map(Number);
+  const monthStart = `${mes}-01`;
+  const monthEnd = `${mes}-${String(new Date(Date.UTC(yy, mm, 0)).getUTCDate()).padStart(2, "0")}`;
 
   const supabase = await createClient();
   const session = await getSession();
-  const today = todayBR();
-  const until = todayBR(weeks * 7);
 
   const [{ data: events }, { data: members }, { data: roles }] =
     await Promise.all([
-      supabase
-        .from("events")
-        .select("id, title, event_date, start_time, end_time, ministry_id")
-        .or(`ministry_id.is.null,ministry_id.eq.${ministryId}`)
-        .gte("event_date", today)
-        .lte("event_date", until)
-        .order("event_date")
-        .order("start_time"),
+      supabase.rpc("ministry_events", {
+        p_ministry: ministryId,
+        p_from: monthStart < today ? today : monthStart,
+        p_to: monthEnd,
+      }),
       supabase
         .from("ministry_members")
         .select(
@@ -64,15 +69,37 @@ export default async function EscalasPage({
     ]);
 
   const eventIds = (events ?? []).map((e) => e.id);
-  const { data: schedules } = eventIds.length
-    ? await supabase
+  const [{ data: schedules }, unavailable, { data: answers }, { data: requests }] = await Promise.all([
+    eventIds.length
+    ? supabase
         .from("schedules")
         .select(
           "id, event_id, ministry_member_id, status, published, decline_reason, swap_requested, role:ministry_roles(name), member:ministry_members(profile:profiles(full_name, nickname))",
         )
         .eq("ministry_id", ministryId)
         .in("event_id", eventIds)
-    : { data: [] };
+    : Promise.resolve({ data: [] }),
+    unavailabilityByEvent(supabase, eventIds),
+    eventIds.length
+      ? supabase
+          .from("availability_responses")
+          .select("profile_id, event_id, available")
+          .eq("ministry_id", ministryId)
+          .in("event_id", eventIds)
+      : Promise.resolve({ data: [] as { profile_id: string; event_id: string; available: boolean }[] }),
+    eventIds.length
+      ? supabase
+          .from("support_requests")
+          .select("event_id, roles:support_request_roles(ministry_role_id, quantity, offered, role:ministry_roles(name))")
+          .eq("ministry_id", ministryId)
+          .eq("status", "aprovado")
+          .in("event_id", eventIds)
+      : Promise.resolve({ data: [] as { event_id: string; roles: SupportRoleRow[] }[] }),
+  ]);
+  // Disponibilidade marcada na Agenda do mês: evento -> profile -> Posso (true) / Não posso (false)
+  const marked = new Map<string, Map<string, boolean>>();
+  for (const a of answers ?? []) (marked.get(a.event_id) ?? marked.set(a.event_id, new Map()).get(a.event_id)!).set(a.profile_id, a.available);
+  const needOf = new Map((requests ?? []).map((r) => [r.event_id, r.roles as SupportRoleRow[]]));
 
   const byEvent = new Map<string, NonNullable<typeof schedules>>();
   for (const s of schedules ?? [])
@@ -82,6 +109,7 @@ export default async function EscalasPage({
     .filter((m) => m.profile?.active !== false)
     .map((m) => ({
       id: m.id,
+      profileId: m.profile_id,
       name: m.profile?.nickname || m.profile?.full_name || "?",
       defaultRoleId: m.ministry_role_id,
     }))
@@ -99,32 +127,73 @@ export default async function EscalasPage({
       .sort((a, b) => a.full_name.localeCompare(b.full_name, "pt-BR")))
       options.push({
         id: `p:${p.id}`,
+        profileId: p.id,
         name: p.nickname || p.full_name,
         defaultRoleId: null,
         outside: true,
       });
   }
 
+  const drafts = (schedules ?? []).filter((x) => !x.published).length;
+  const nav = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-xl">{monthTitle(mes)}</h2>
+      <div className="flex items-center gap-1">
+        <Button asChild variant="ghost" size="icon" aria-label="Mês anterior">
+          <Link href={`?mes=${shiftMonth(mes, -1)}`}>
+            <ChevronLeftIcon />
+          </Link>
+        </Button>
+        <Button asChild variant="ghost" size="icon" aria-label="Próximo mês">
+          <Link href={`?mes=${shiftMonth(mes, 1)}`}>
+            <ChevronRightIcon />
+          </Link>
+        </Button>
+      </div>
+    </div>
+  );
+
   if (!events?.length)
     return (
-      <EmptyState
-        title="Nenhum evento no período"
-        description="Os cultos e eventos do ministério aparecem aqui."
-      />
+      <div className="space-y-4">
+        {nav}
+        <EmptyState
+          title="Nenhum evento no mês"
+          description="Os cultos e os eventos com pedido de apoio aprovado aparecem aqui."
+        />
+      </div>
     );
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-        <p>
-          Próximas {weeks} semanas. <Badge variant="outline">Rascunho</Badge> só
-          você vê; publique para a equipe confirmar.
+      {nav}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border bg-card p-4">
+        <p className="max-w-prose text-sm text-muted-foreground">
+          A sugestão usa só quem marcou <span className="text-foreground">Posso</span> na Agenda do mês, sem conflito com
+          outros ministérios, dividindo a carga. Fica como <Badge variant="outline">Rascunho</Badge> até você publicar.
         </p>
-        <Button asChild variant="ghost" size="sm">
-          <Link href={`?semanas=${weeks === 6 ? 12 : 6}`}>
-            {weeks === 6 ? "Ver 12 semanas" : "Ver 6 semanas"}
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <ActionButton
+            variant="outline"
+            action={async () => {
+              "use server";
+              return suggestSchedule(ministryId, mes);
+            }}
+          >
+            <SparklesIcon /> Gerar escala sugerida
+          </ActionButton>
+          {drafts > 0 && (
+            <ActionButton
+              confirm={`Publicar ${drafts} rascunho(s) e convocar cada pessoa no WhatsApp?`}
+              action={async () => {
+                "use server";
+                return publishMonth(ministryId, mes);
+              }}
+            >
+              <SendIcon /> Publicar o mês ({drafts})
+            </ActionButton>
+          )}
+        </div>
       </div>
 
       {events.map((e) => {
@@ -132,6 +201,16 @@ export default async function EscalasPage({
         const drafts = team.filter((s) => !s.published).length;
         // quem já está neste evento não aparece de novo no "Pessoa…"
         const taken = new Set(team.map((s) => s.ministry_member_id));
+        // Disponibilidade da equipe neste evento (só quem é da equipe conta no "N de M").
+        const off = new Map(unavailable.get(e.id) ?? new Map<string, string>());
+        const answersHere = marked.get(e.id);
+        for (const [pid, ok] of answersHere ?? []) if (!ok && !off.has(pid)) off.set(pid, "Marcou Não posso na agenda do mês");
+        const teamOpts = options.filter((o) => !o.outside);
+        const availableCount = answersHere
+          ? teamOpts.filter((o) => answersHere.get(o.profileId) === true && !off.has(o.profileId)).length
+          : teamOpts.filter((o) => !off.has(o.profileId)).length;
+        const need = needOf.get(e.id);
+        const memberProfile = new Map(options.map((o) => [o.id, o.profileId]));
         return (
           <Card key={e.id}>
             <CardHeader className="pb-2">
@@ -146,6 +225,15 @@ export default async function EscalasPage({
                     {e.end_time ? `–${hhmm(e.end_time)}` : ""}
                   </span>
                 </span>
+                <span className="flex flex-wrap items-center gap-2">
+                {teamOpts.length > 0 && (
+                  <Badge
+                    variant={availableCount === teamOpts.length ? "success" : availableCount * 2 < teamOpts.length ? "warning" : "outline"}
+                    title={answersHere ? "Quem marcou Posso na agenda do mês" : "Quem não marcou indisponibilidade"}
+                  >
+                    {answersHere ? `${availableCount} ${availableCount === 1 ? "marcou" : "marcaram"} Posso` : `${availableCount} de ${teamOpts.length} disponíveis`}
+                  </Badge>
+                )}
                 {drafts > 0 && (
                   <ActionButton
                     size="sm"
@@ -157,9 +245,15 @@ export default async function EscalasPage({
                     <SendIcon /> Publicar ({drafts})
                   </ActionButton>
                 )}
+                </span>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
+              {need && (
+                <p className="text-sm text-muted-foreground">
+                  Secretaria pediu: <span className="text-foreground">{rolesText(need, true)}</span>
+                </p>
+              )}
               {team.length > 0 && (
                 <ul className="divide-y rounded-lg border">
                   {team.map((s) => (
@@ -176,6 +270,11 @@ export default async function EscalasPage({
                           {" "}
                           · {s.role?.name}
                         </span>
+                        {s.status !== "recusado" && off.has(memberProfile.get(s.ministry_member_id) ?? "") && (
+                          <p className="text-xs text-warning-ink">
+                            Indisponível: {off.get(memberProfile.get(s.ministry_member_id) ?? "")}
+                          </p>
+                        )}
                         {s.status === "recusado" && s.decline_reason && (
                           <p className="text-xs text-muted-foreground">
                             Motivo: {s.decline_reason}
@@ -208,7 +307,9 @@ export default async function EscalasPage({
               <AssignForm
                 ministryId={ministryId}
                 eventId={e.id}
-                members={options.filter((o) => !taken.has(o.id))}
+                members={options
+                  .filter((o) => !taken.has(o.id))
+                  .map((o) => ({ ...o, unavailable: off.get(o.profileId) }))}
                 roles={roles ?? []}
               />
             </CardContent>

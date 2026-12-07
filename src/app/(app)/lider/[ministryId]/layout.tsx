@@ -20,7 +20,7 @@ export default async function LeaderLayout({ children, params }: LayoutProps<"/l
     <>
       <div className="mb-4">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">Liderança</p>
-        <h1 className="text-2xl font-bold tracking-tight">
+        <h1 className="font-display text-[28px] leading-tight tracking-tight md:text-[32px]">
           <Link href={`/lider/${ministryId}`}>{ministry.name}</Link>
         </h1>
       </div>

@@ -1,5 +1,6 @@
 /**
  * PENDÊNCIAS do ministério (líder/vice), próximas 8 semanas, por prioridade:
+ *   0. Ficou indisponível  -> escalado, mas marcou que não pode (Disponibilidade)
  *   1. Não vão (recusaram)  -> achar substituto
  *   2. Aguardando resposta  -> cobrar (os lembretes automáticos entram na Fase 3)
  *   3. Rascunhos            -> publicar
@@ -9,6 +10,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { requireScalesEnabled } from "@/lib/auth/scales";
 import { formatDay, hhmm, todayBR } from "@/lib/format";
+import { unavailabilityByEvent } from "@/lib/availability";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/layout/empty-state";
@@ -22,7 +24,7 @@ export default async function PendenciasPage({ params }: PageProps<"/lider/[mini
   const { data } = await supabase
     .from("schedules")
     .select(
-      "id, status, published, decline_reason, swap_requested, role:ministry_roles(name), member:ministry_members(profile:profiles(full_name, nickname, phone)), event:events!inner(title, event_date, start_time)"
+      "id, event_id, status, published, decline_reason, swap_requested, role:ministry_roles(name), member:ministry_members(profile_id, profile:profiles(full_name, nickname, phone)), event:events!inner(title, event_date, start_time)"
     )
     .eq("ministry_id", ministryId)
     .gte("event.event_date", todayBR())
@@ -31,10 +33,19 @@ export default async function PendenciasPage({ params }: PageProps<"/lider/[mini
   const rows = (data ?? []).sort((a, b) =>
     (a.event.event_date + a.event.start_time).localeCompare(b.event.event_date + b.event.start_time)
   );
+  const off = await unavailabilityByEvent(supabase, [...new Set(rows.map((r) => r.event_id))]);
+  const offReason = (r: (typeof rows)[number]) =>
+    r.status !== "recusado" ? off.get(r.event_id)?.get(r.member?.profile_id ?? "") : undefined;
   const groups = [
+    {
+      title: "Ficou indisponível",
+      desc: "Está na escala, mas marcou em Disponibilidade que não pode. Converse ou troque.",
+      items: rows.filter((r) => offReason(r)),
+    },
+    // Os demais grupos não repetem quem já está em "Ficou indisponível".
     { title: "Não vão", desc: "Recusaram: escale um substituto.", items: rows.filter((r) => r.published && r.status === "recusado") },
-    { title: "Aguardando resposta", desc: "Publicado e ainda sem confirmação.", items: rows.filter((r) => r.published && r.status === "pendente") },
-    { title: "Rascunhos", desc: "Escalados, mas a equipe ainda não vê. Publique na aba Escalas.", items: rows.filter((r) => !r.published) },
+    { title: "Aguardando resposta", desc: "Publicado e ainda sem confirmação.", items: rows.filter((r) => !offReason(r) && r.published && r.status === "pendente") },
+    { title: "Rascunhos", desc: "Escalados, mas a equipe ainda não vê. Publique na aba Escalas.", items: rows.filter((r) => !offReason(r) && !r.published) },
   ];
 
   if (groups.every((g) => !g.items.length))
@@ -65,6 +76,7 @@ export default async function PendenciasPage({ params }: PageProps<"/lider/[mini
                         {formatDay(r.event.event_date)} · {r.event.title} {hhmm(r.event.start_time)}
                         {r.member?.profile?.phone && ` · ${r.member.profile.phone}`}
                       </p>
+                      {offReason(r) && <p className="text-xs text-warning-ink">Indisponível: {offReason(r)}</p>}
                       {r.decline_reason && (
                         <p className="text-xs text-muted-foreground">
                           Motivo: {r.decline_reason}

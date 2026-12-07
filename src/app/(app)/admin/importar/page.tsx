@@ -20,7 +20,7 @@ export default async function ImportarPage() {
         description="Cria as contas (entrada pelo telefone), vincula ao ministério e registra as funções. Quem já tem conta só é vinculado."
       />
       {!adminClientConfigured() && (
-        <p className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+        <p className="mb-4 rounded-lg bg-warning-tint p-3 text-sm text-warning-ink">
           Falta a variável <code>SUPABASE_SERVICE_ROLE_KEY</code> na Vercel.
         </p>
       )}

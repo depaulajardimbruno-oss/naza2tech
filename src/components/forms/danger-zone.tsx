@@ -22,7 +22,7 @@ export function DangerZone({
   action: () => Promise<ActionState | void>;
 }) {
   return (
-    <Card className="border-destructive/40">
+    <Card className="ring-1 ring-destructive/40">
       <CardHeader>
         <CardTitle className="text-base text-destructive">{title}</CardTitle>
         <CardDescription>{description}</CardDescription>

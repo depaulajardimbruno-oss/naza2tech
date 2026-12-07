@@ -115,7 +115,7 @@ function NewUserForm({
             Conta de <strong>{state.email ?? state.phone}</strong> criada. Esta senha só
             aparece agora:
           </p>
-          <p className="rounded-lg border bg-white/5 p-3 text-center font-mono text-lg tracking-wider">
+          <p className="rounded-lg bg-muted p-3 text-center font-mono text-lg tracking-wider">
             {state.password}
           </p>
         </>
@@ -194,7 +194,7 @@ function NewUserForm({
           {ministries.map((m) => (
             <div
               key={m.id}
-              className={cn(grid, "px-3 py-1.5 text-sm hover:bg-white/5")}
+              className={cn(grid, "px-3 py-1.5 text-sm hover:bg-accent")}
             >
               <label className="flex items-center gap-2">
                 <input

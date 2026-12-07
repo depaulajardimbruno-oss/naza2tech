@@ -6,6 +6,7 @@
  *   1. Líder/vice escala alguém num evento (assignSchedule) -> fica como RASCUNHO (published=false).
  *      Ao escalar, checamos conflito com outros ministérios (RPC check_schedule_conflicts)
  *      e devolvemos um AVISO; a escala é criada mesmo assim (o líder decide).
+ *      Idem se a pessoa marcou INDISPONIBILIDADE para o evento (RPC event_unavailability).
  *   2. Líder publica a escala do evento (publishEvent) -> voluntário passa a ver.
  *   3. Voluntário confirma ou recusa com motivo (respondSchedule -> RPC respond_to_schedule).
  *
@@ -18,7 +19,9 @@ import { createClient } from "@/lib/supabase/server";
 import { requireLeaderOf, requireSession } from "@/lib/auth/session";
 import { friendlyError, type ActionState } from "./types";
 import { formatDay, hhmm } from "@/lib/format";
-import { sendWhatsApp, whatsappConfigured } from "@/lib/whatsapp";
+import { unavailabilityLabel } from "@/lib/availability";
+import { notifyPublishedRows, SCHEDULE_NOTIFY_SELECT } from "@/lib/schedule-notify";
+import { firstName } from "@/lib/notify";
 
 export type ScheduleState = ActionState & { warning?: string };
 
@@ -85,13 +88,24 @@ export async function assignSchedule(_p: ScheduleState, fd: FormData): Promise<S
     p_member_id: d.member_id,
     p_event_id: d.event_id,
   });
+  // Disponibilidade: a pessoa marcou que não pode neste evento? Avisa, não bloqueia.
+  const [{ data: member }, { data: off }] = await Promise.all([
+    supabase.from("ministry_members").select("profile_id").eq("id", d.member_id).single(),
+    supabase.rpc("event_unavailability", { p_event_ids: [d.event_id] }),
+  ]);
+  const offReasons = (off ?? []).filter((u) => u.profile_id === member?.profile_id).map(unavailabilityLabel);
+
   refresh(d.ministry_id);
+  const warnings: string[] = [];
+  if (offReasons.length)
+    warnings.push(`Essa pessoa está indisponível neste evento (${offReasons.join("; ")}). Confirme com ela antes de publicar.`);
   if (conflicts?.length) {
     const list = conflicts
       .map((c) => `${c.ministry_name} — ${c.event_title} (${formatDay(c.starts_at.slice(0, 10))}, ${hhmm(c.starts_at.slice(11))})`)
       .join("; ");
-    return { ok: "Escalado.", warning: `Atenção: essa pessoa também está escalada em ${list}.` };
+    warnings.push(`Essa pessoa também está escalada em ${list}.`);
   }
+  if (warnings.length) return { ok: "Escalado.", warning: `Atenção: ${warnings.join(" ")}` };
   return { ok: "Escalado." };
 }
 
@@ -104,33 +118,9 @@ export async function removeSchedule(id: string, ministryId: string): Promise<Ac
   return { ok: "Removido da escala." };
 }
 
-/** Avisa cada escalado por WhatsApp que foi publicado; registra em notification_log. */
-async function notifyPublished(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  rows: {
-    id: string;
-    member: { profile: { phone: string | null; full_name: string } | null } | null;
-    role: { name: string } | null;
-    event: { title: string; event_date: string; start_time: string } | null;
-    ministry: { name: string } | null;
-  }[]
-) {
-  if (!whatsappConfigured()) return;
-  for (const r of rows) {
-    const phone = r.member?.profile?.phone;
-    if (!phone || !r.event) continue;
-    const first = (r.member?.profile?.full_name ?? "").split(" ")[0];
-    const text = `Oi${first ? " " + first : ""}! Você foi escalado(a) para *${r.event.title}* em ${formatDay(r.event.event_date)} às ${hhmm(r.event.start_time)} (${r.ministry?.name ?? ""} · ${r.role?.name ?? ""}).\n\nResponda *SIM* para confirmar ou *NAO* se não puder ir.`;
-    const sent = await sendWhatsApp(phone, text);
-    await supabase
-      .from("notification_log")
-      .insert({ schedule_id: r.id, kind: "pendente", channel: "whatsapp", ok: sent.ok, error: sent.error ?? null });
-  }
-}
-
 /** Publica todos os rascunhos do ministério naquele evento. */
 export async function publishEvent(ministryId: string, eventId: string): Promise<ActionState> {
-  await requireLeaderOf(ministryId);
+  const session = await requireLeaderOf(ministryId);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("schedules")
@@ -138,12 +128,10 @@ export async function publishEvent(ministryId: string, eventId: string): Promise
     .eq("ministry_id", ministryId)
     .eq("event_id", eventId)
     .eq("published", false)
-    .select(
-      "id, member:ministry_members(profile:profiles(phone, full_name)), role:ministry_roles(name), event:events(title, event_date, start_time), ministry:ministries(name)"
-    );
+    .select(SCHEDULE_NOTIFY_SELECT);
   if (error) return { error: friendlyError(error.message) };
   refresh(ministryId);
-  await notifyPublished(supabase, data ?? []);
+  await notifyPublishedRows(supabase, data ?? [], firstName(session.profile.full_name));
   return { ok: `Escala publicada (${data?.length ?? 0}). A equipe já pode confirmar.` };
 }
 

@@ -135,17 +135,18 @@ export default async function DashboardPage() {
             <CardContent>
               <ul className="divide-y rounded-lg border">
                 {led.map((m) => {
-                  const c = pending.get(m.id) ?? { recusados: 0, aguardando: 0, rascunhos: 0 };
-                  const ok = !c.recusados && !c.aguardando && !c.rascunhos;
+                  const c = pending.get(m.id) ?? { recusados: 0, aguardando: 0, rascunhos: 0, indisponiveis: 0 };
+                  const ok = !c.recusados && !c.aguardando && !c.rascunhos && !c.indisponiveis;
                   return (
                     <li key={m.id}>
                       <Link
                         href={`/lider/${m.id}/pendencias`}
-                        className="flex items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-white/5"
+                        className="flex items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-accent"
                       >
                         <span className="font-medium">{m.name}</span>
                         <span className="flex flex-wrap justify-end gap-1">
                           {ok && <span className="text-xs text-muted-foreground">em dia</span>}
+                          {c.indisponiveis > 0 && <Badge variant="destructive">{c.indisponiveis} indisponível(is)</Badge>}
                           {c.recusados > 0 && <Badge variant="destructive">{c.recusados} {c.recusados === 1 ? "não vai" : "não vão"}</Badge>}
                           {c.aguardando > 0 && <Badge variant="warning">{c.aguardando} aguardando</Badge>}
                           {c.rascunhos > 0 && <Badge variant="outline">{c.rascunhos} {c.rascunhos === 1 ? "rascunho" : "rascunhos"}</Badge>}
@@ -161,7 +162,7 @@ export default async function DashboardPage() {
       </div>
 
       {/* 3. Meus ministérios */}
-      <h2 className="mb-3 mt-8 text-lg font-semibold">Meus ministérios</h2>
+      <h2 className="mb-3 mt-8 text-xl">Meus ministérios</h2>
       {s.memberships.length === 0 ? (
         <EmptyState
           title="Você ainda não está em nenhum ministério"
