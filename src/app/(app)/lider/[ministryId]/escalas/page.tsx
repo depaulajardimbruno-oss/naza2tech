@@ -2,7 +2,7 @@
  * MONTAR ESCALA (líder/vice) — só abre se o ministério usa escala.
  *
  * Mostra os eventos do mês (?mes=YYYY-MM; padrão: mês atual) que o ministério serve
- * (RPC ministry_events: do próprio ministério, pedidos de apoio APROVADOS e cultos de rotina).
+ * (RPC ministry_events: do próprio ministério, cultos gerais da igreja e eventos de outros ministérios com pedido de apoio APROVADO).
  * Topo: "Gerar escala sugerida" (só quem marcou Posso, sem conflito, dividindo a carga)
  *       e "Publicar o mês" (convoca todos os rascunhos no WhatsApp).
  * Em cada evento: o que a Secretaria pediu, quem pode, equipe escalada (status), "+ Escalar" e "Publicar".

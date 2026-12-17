@@ -116,7 +116,7 @@ Deno.serve(async (req) => {
       `*Lembrete · amanhã você serve*\nOi${first ? ", " + first : ""}! Amanhã é seu dia no ${ministry}.\n` +
       `${s.event.title} · ${dayShort(s.event.event_date)}\n${arrival}início às ${hourBR(s.event.start_time)}\nFunção: ${role}` +
       (s.event.notes ? `\n${s.event.notes}` : "") +
-      `\n\nSe tiver um imprevisto, responda *NÃO* que avisamos o líder na hora.`;
+      `\n\nSe tiver um imprevisto e não puder ir, responda *IMPREVISTO* que avisamos o líder na hora.`;
 
     let ok = false;
     let err: string | null = null;

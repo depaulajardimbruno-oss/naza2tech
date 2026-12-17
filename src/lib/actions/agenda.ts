@@ -167,7 +167,7 @@ export async function suggestSchedule(ministryId: string, month: string): Promis
       routine++;
       needed = new Map((roles ?? []).map((r) => [r.id, 1]));
     }
-    const { data: busy } = await supabase.rpc("busy_profiles", { p_event_id: e.id });
+    const { data: busy } = await supabase.rpc("busy_profiles", { p_event_id: e.id, p_ministry: ministryId });
     const busySet = new Set((busy ?? []).map((b) => b.profile_id));
     const here = inEvent.get(e.id) ?? new Set<string>();
 

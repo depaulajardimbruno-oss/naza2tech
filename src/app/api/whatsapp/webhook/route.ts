@@ -13,8 +13,11 @@
  *
  * Regras da resposta:
  *   SIM  -> confirma a convocação pendente mais recente.
- *   NÃO  -> recusa a convocação pendente mais recente; sem pendente, vale como
- *           "tive um imprevisto" para a escala CONFIRMADA das próximas 48h.
+ *   NÃO  -> recusa a convocação pendente mais recente. Sem pendente, NÃO cancela
+ *           nada: se houver escala CONFIRMADA nas próximas 48h, pergunta antes
+ *           ("responda IMPREVISTO para avisar o líder").
+ *   IMPREVISTO -> com convocação pendente, recusa como o NÃO; sem pendente,
+ *           cancela a escala CONFIRMADA mais próxima das próximas 48h.
  *   Toda recusa avisa o líder e o vice do ministério na hora.
  *
  * Sem sessão: autenticação é o token/assinatura acima, por isso usa o cliente
@@ -35,7 +38,9 @@ import { todayBR } from "@/lib/format";
 
 // "confirmar" e "nao posso" também são os textos dos botões do template da Meta.
 const CONFIRM_WORDS = ["sim", "confirmo", "confirmar", "vou", "ok", "certo", "pode confirmar"];
-const DECLINE_WORDS = ["nao", "nao posso", "nao vou", "cancelar", "imprevisto", "tive um imprevisto"];
+const DECLINE_WORDS = ["nao", "nao posso", "nao vou", "cancelar"];
+// Só estas cancelam uma escala JÁ CONFIRMADA (um "não" solto pode ser resposta a outra conversa).
+const LAST_MINUTE_WORDS = ["imprevisto", "tive um imprevisto", "tive imprevisto"];
 
 type Incoming = { from: string; text: string };
 
@@ -140,7 +145,8 @@ async function handleReply({ from, text }: Incoming, provider: WhatsAppProvider)
 
   const normalized = normalize(text);
   const isConfirm = CONFIRM_WORDS.includes(normalized);
-  const isDecline = DECLINE_WORDS.includes(normalized);
+  const isLastMinuteWord = LAST_MINUTE_WORDS.includes(normalized);
+  const isDecline = isLastMinuteWord || DECLINE_WORDS.includes(normalized);
   if (!isConfirm && !isDecline) {
     await reply("Não entendi. Responda *SIM* para confirmar ou *NÃO* se não puder ir.");
     return;
@@ -160,7 +166,8 @@ async function handleReply({ from, text }: Incoming, provider: WhatsAppProvider)
   let schedule = pending?.[0];
   let lastMinute = false;
 
-  // "Tive um imprevisto": NÃO sem convocação pendente cancela a confirmada das próximas 48h.
+  // Sem convocação pendente: só IMPREVISTO cancela a confirmada das próximas 48h;
+  // um NÃO solto apenas pergunta, para não cancelar escala por engano.
   if (!schedule && isDecline) {
     const { data: soon } = await admin
       .from("schedules")
@@ -173,6 +180,14 @@ async function handleReply({ from, text }: Incoming, provider: WhatsAppProvider)
     schedule = (soon ?? []).sort((x, y) =>
       (x.event.event_date + x.event.start_time).localeCompare(y.event.event_date + y.event.start_time),
     )[0];
+    if (schedule && !isLastMinuteWord) {
+      const e = schedule.event;
+      await reply(
+        `Você está confirmado(a) em *${e.title}* (${dayShort(e.event_date)}, ${hourBR(e.start_time)}). ` +
+          `Se teve um imprevisto e não vai poder ir, responda *IMPREVISTO* que avisamos o líder.`,
+      );
+      return;
+    }
     lastMinute = !!schedule;
   }
   if (!schedule) {

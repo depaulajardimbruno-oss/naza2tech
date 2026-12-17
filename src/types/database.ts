@@ -848,9 +848,8 @@ export type Database = {
         }[];
       };
       busy_profiles: {
-        Args: { p_event_id: string };
+        Args: { p_event_id: string; p_ministry: string };
         Returns: {
-          ministry_name: string;
           profile_id: string;
         }[];
       };
@@ -892,6 +891,7 @@ export type Database = {
       is_main_leader_of: { Args: { p_ministry: string }; Returns: boolean };
       is_member_of: { Args: { p_ministry: string }; Returns: boolean };
       is_secretaria: { Args: Record<PropertyKey, never>; Returns: boolean };
+      is_some_leader: { Args: { p_profile: string }; Returns: boolean };
       leads_person: { Args: { p_profile: string }; Returns: boolean };
       manages_calendar: { Args: Record<PropertyKey, never>; Returns: boolean };
       materialize_fixed_events: { Args: { p_weeks?: number }; Returns: number };
