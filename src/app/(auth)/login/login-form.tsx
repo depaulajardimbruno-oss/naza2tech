@@ -28,6 +28,7 @@ export function LoginForm({ next, initialError }: { next?: string; initialError?
               autoComplete="username"
               placeholder="(19) 99999-9999 ou nome@email.com"
               required
+              defaultValue={state.values?.login}
             />
           </div>
           <div className="space-y-2">

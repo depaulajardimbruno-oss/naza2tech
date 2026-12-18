@@ -73,7 +73,7 @@ export default async function MinhasEscalasPage({ searchParams }: PageProps<"/mi
           {list.map((x) => {
             const mates = (team ?? []).filter((t) => t.event_id === x.event_id && t.ministry_id === x.ministry_id && t.id !== x.id);
             return (
-              <Card key={x.id} className={x.status === "pendente" && !past ? "border-warning/50" : undefined}>
+              <Card key={x.id} className={x.status === "pendente" && !past ? "ring-1 ring-warning" : undefined}>
                 <CardContent className="space-y-3 pt-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>

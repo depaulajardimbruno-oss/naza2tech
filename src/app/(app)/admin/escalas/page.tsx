@@ -86,7 +86,7 @@ export default async function AdminEscalasPage({ searchParams }: PageProps<"/adm
   const stat = (label: string, value: number | string, cls = "") => (
     <Card>
       <CardContent className="pt-5">
-        <p className={`text-2xl font-bold ${cls}`}>{value}</p>
+        <p className={`font-display text-2xl ${cls}`}>{value}</p>
         <p className="text-xs text-muted-foreground">{label}</p>
       </CardContent>
     </Card>
@@ -134,7 +134,7 @@ export default async function AdminEscalasPage({ searchParams }: PageProps<"/adm
           <Link
             key={m.id}
             href={`/lider/${m.id}/escalas`}
-            className="rounded-full border px-3 py-1 hover:bg-white/5"
+            className="rounded-full border px-3 py-1 hover:bg-accent"
             style={{ borderColor: ministryColor(m.id) }}
           >
             {m.name}
@@ -144,8 +144,8 @@ export default async function AdminEscalasPage({ searchParams }: PageProps<"/adm
 
       <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {stat("Escalados", n.total)}
-        {stat("Confirmados", n.confirmado, "text-success")}
-        {stat("Aguardando", n.pendente, "text-warning")}
+        {stat("Confirmados", n.confirmado, "text-success-ink")}
+        {stat("Aguardando", n.pendente, "text-warning-ink")}
         {stat("Não vão", n.recusado, "text-destructive")}
         {stat("Rascunhos", n.rascunho, "text-muted-foreground")}
         {stat("Confirmação", `${pct}%`)}
@@ -212,7 +212,7 @@ export default async function AdminEscalasPage({ searchParams }: PageProps<"/adm
                       <span className="block truncate font-medium">{r.name}</span>
                       <span className="block truncate text-xs text-muted-foreground">{[...r.ministries].join(", ")}</span>
                     </span>
-                    <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-xs font-semibold">{r.count}×</span>
+                    <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold">{r.count}×</span>
                   </li>
                 ))}
               </ul>

@@ -33,6 +33,10 @@ export type Session = {
   email: string | null;
   profile: Tables<"profiles">;
   isAdmin: boolean;
+  /** Papel global SECRETARIA: cuida da agenda da igreja e pede apoio aos ministérios. */
+  isSecretaria: boolean;
+  /** ADM ou Secretaria: podem criar eventos gerais e pedir apoio. */
+  managesCalendar: boolean;
   isLeader: boolean;
   /** Ministérios que lidera como LÍDER ou VICE (acesso à área de liderança). */
   leaderOf: string[];
@@ -69,11 +73,16 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const leaderOf = list.filter((m) => m.is_leader || m.is_vice_leader).map((m) => m.ministry_id);
   const mainLeaderOf = list.filter((m) => m.is_leader).map((m) => m.ministry_id);
 
+  const isAdmin = profile.role_global === "admin" && profile.active;
+  const isSecretaria = profile.role_global === "secretaria" && profile.active;
+
   return {
     userId: user.id,
     email: user.email ?? null,
     profile,
-    isAdmin: profile.role_global === "admin" && profile.active,
+    isAdmin,
+    isSecretaria,
+    managesCalendar: isAdmin || isSecretaria,
     isLeader: leaderOf.length > 0,
     leaderOf,
     mainLeaderOf,
@@ -100,5 +109,12 @@ export async function requireAdmin(): Promise<Session> {
 export async function requireLeaderOf(ministryId: string): Promise<Session> {
   const s = await requireSession();
   if (!s.isAdmin && !s.leaderOf.includes(ministryId)) redirect("/dashboard");
+  return s;
+}
+
+/** ADM ou Secretaria (agenda da igreja e pedidos de apoio). */
+export async function requireCalendarManager(): Promise<Session> {
+  const s = await requireSession();
+  if (!s.managesCalendar) redirect("/dashboard");
   return s;
 }

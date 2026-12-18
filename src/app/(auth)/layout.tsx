@@ -8,7 +8,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <div className="mb-8 flex flex-col items-center gap-4 text-center">
           <Brand href="/login" size="lg" />
           <div>
-            <p className="inline-block rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] tracking-[0.2em] text-blue2">
+            <p className="inline-block rounded-full bg-card px-3 py-1 text-[11px] font-medium tracking-[0.2em] text-foreground shadow-elevation">
               ESCALAS DE MINISTÉRIOS
             </p>
             <p className="mt-3 text-sm text-muted-foreground">Uma igreja para toda a família, servindo junto.</p>

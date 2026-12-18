@@ -113,6 +113,40 @@ Paleta e fontes vêm do site institucional (https://naza2-campinas.leo-ehrhardt8
 - Componentes de UI seguem a API do shadcn: `npx shadcn add <nome>` no seu PC funciona e cai em `src/components/ui`.
 - Depois de uma migration, regenere `src/types/database.ts`.
 
+## WhatsApp: Evolution agora, Meta depois
+Os dois provedores estão implementados; troca-se por variável de ambiente, sem mudar código
+(`src/lib/whatsapp.ts`, webhook em `src/app/api/whatsapp/webhook/route.ts`, lembretes em
+`supabase/functions/send-reminders`).
+
+| Variável | Onde | Para quê |
+|---|---|---|
+| `NOTIFY_PROVIDER=whatsapp` | Vercel | Liga o envio (sem isso nada sai) |
+| `WHATSAPP_PROVIDER` | Vercel **e** secrets da Edge Function | `evolution` (padrão) ou `meta` |
+| `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE` | Vercel e Edge Function | Envio pela Evolution |
+| `EVOLUTION_WEBHOOK_SECRET` | Vercel | Webhook da Evolution: `https://<site>/api/whatsapp/webhook?token=<secret>` |
+| `META_WA_TOKEN` | Vercel e Edge Function | Token permanente de usuário do sistema (Meta Business) |
+| `META_WA_PHONE_NUMBER_ID` | Vercel e Edge Function | ID do número na Cloud API |
+| `META_WA_APP_SECRET` | Vercel | Valida a assinatura `X-Hub-Signature-256` do webhook |
+| `META_WA_VERIFY_TOKEN` | Vercel | Texto qualquer; o mesmo vai no painel da Meta ao cadastrar o webhook |
+| `META_GRAPH_VERSION`, `META_WA_TEMPLATE_LANG` | opcionais | Padrão `v24.0` e `pt_BR` |
+
+O webhook aceita os dois formatos ao mesmo tempo (URL da Meta: `https://<site>/api/whatsapp/webhook`,
+sem `?token`) e responde pelo provedor de onde a mensagem veio.
+
+**Diferença importante:** na Meta, avisos iniciados pelo app só saem como *template aprovado*.
+Crie estes dois (categoria **Utilidade**, idioma **pt_BR**) antes de trocar para `meta`:
+
+- `escala_publicada` — `Oi {{1}}! Você foi escalado(a) para *{{2}}* em {{3}} às {{4}} ({{5}} · {{6}}).`
+  + botões de resposta rápida **Confirmar** e **Não posso**
+- `lembrete_escala` — `Lembrete, {{1}}: amanhã você está escalado(a) em *{{2}}* às {{3}} ({{4}} · {{5}}).`
+
+As respostas do bot ("Prontinho, presença confirmada!") são texto livre, permitido porque a pessoa acabou de escrever (janela de 24h).
+
+**Migrar:** criar os templates e esperar aprovação → preencher as `META_*` → apontar o webhook no
+painel da Meta → `WHATSAPP_PROVIDER=meta` na Vercel e em `supabase secrets set WHATSAPP_PROVIDER=meta`.
+Voltar é só trocar para `evolution`. O mesmo número não roda nos dois ao mesmo tempo: ao registrar na
+Cloud API ele sai do app/Evolution — use outro chip ou desconecte a Evolution antes.
+
 ## Rodando local
 ```bash
 cp .env.example .env.local   # já vem com URL e chave pública do projeto

@@ -84,7 +84,7 @@ export function MonthCalendar({
                       title={`${hhmm(e.start_time)} · ${e.title}${st ? ` · ${STATUS_TEXT[st]}` : ""}`}
                       className={cn(
                         "line-clamp-2 rounded px-1.5 py-0.5 text-[11px] leading-tight",
-                        st && "font-semibold ring-1 ring-inset ring-white/25",
+                        st && "font-semibold ring-1 ring-inset ring-primary/20",
                       )}
                       style={{
                         background: `${ministryColor(e.ministry_id)}26`,
@@ -121,7 +121,7 @@ export function MonthCalendar({
                     <span
                       key={e.id}
                       className={cn(
-                        "size-2.5 rounded-full ring-2 ring-white/70",
+                        "size-2.5 rounded-full ring-2 ring-card",
                         STATUS_BG[st],
                       )}
                     />

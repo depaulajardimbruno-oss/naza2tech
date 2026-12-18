@@ -1,55 +1,66 @@
 /*
  * Estilos globais + tokens de tema.
  *
- * Paleta e tipografia copiadas do site institucional da Naza2 Campinas
- * (https://naza2-campinas.leo-ehrhardt82.workers.dev/):
- *   fundo #04060b · fundo2 #080c16 · card #0c1220 · linha rgba(255,255,255,.08)
- *   texto #f4f7ff · muted #93a0b8 · azul #2f7bff · azul claro #5fb0ff · deep #0a2a6b
- *   títulos: Unbounded · texto: Manrope · botões em pílula
+ * Design system "Naza2 Tech" (violeta sobre porcelana):
+ * https://claude.ai/artifact/3LX2ZFPeqw9PYrmzzsWNHi
+ *   canvas #f6f6fa · paper #ffffff · bone #f6f5f4 · fog #d6d6d6
+ *   ink #151581 (texto + primário) · ink-soft #5c5c99 (secundário) · violet #5465ff (foco/ativo)
+ *   títulos: Manrope 400 · texto: Inter · botões em pílula · cards sem borda
  *
- * O app é DARK por padrão (mesmo do site). As variáveis abaixo alimentam os
- * componentes de src/components/ui no padrão shadcn (bg-primary, text-muted-foreground...).
+ * O app é CLARO. As variáveis abaixo alimentam os componentes de
+ * src/components/ui no padrão shadcn (bg-primary, text-muted-foreground...).
  */
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --radius: 0.875rem;
+  --radius: 0.75rem; /* 12px: campos e chips (radius-tag) */
 
-  /* tokens da marca (nomes iguais aos do site) */
-  --naza-bg: #04060b;
-  --naza-bg2: #080c16;
-  --naza-card: #0c1220;
-  --naza-line: rgba(255, 255, 255, 0.08);
-  --naza-white: #f4f7ff;
-  --naza-muted: #93a0b8;
-  --naza-blue: #2f7bff;
-  --naza-blue2: #5fb0ff;
-  --naza-deep: #0a2a6b;
-  --naza-glow: 0 0 40px rgba(47, 123, 255, 0.45);
+  /* tokens da marca (nomes iguais aos do design system) */
+  --naza-canvas: #f6f6fa;
+  --naza-paper: #ffffff;
+  --naza-bone: #f6f5f4;
+  --naza-fog: #d6d6d6;
+  --naza-ink: #151581;
+  --naza-ink-soft: #5c5c99;
+  --naza-lavender: #a1a1cd;
+  --naza-violet: #5465ff;
+  --naza-violet-tint: #ebebf7;
+  --naza-control-line: #8585ba;
+  --naza-elevation: 0px 8px 34px 0px rgba(36, 36, 41, 0.07), 0px 1px 2px 0px rgba(37, 36, 41, 0.09);
 
   /* mapeamento para os componentes (shadcn) */
-  --background: var(--naza-bg);
-  --foreground: var(--naza-white);
-  --card: var(--naza-card);
-  --card-foreground: var(--naza-white);
-  --popover: var(--naza-bg2);
-  --popover-foreground: var(--naza-white);
-  --primary: var(--naza-blue);
+  --background: var(--naza-canvas);
+  --foreground: var(--naza-ink);
+  --card: var(--naza-paper);
+  --card-foreground: var(--naza-ink);
+  --popover: var(--naza-paper);
+  --popover-foreground: var(--naza-ink);
+  --primary: var(--naza-ink);
   --primary-foreground: #ffffff;
-  --secondary: rgba(255, 255, 255, 0.06);
-  --secondary-foreground: var(--naza-white);
-  --muted: rgba(255, 255, 255, 0.04);
-  --muted-foreground: var(--naza-muted);
-  --accent: rgba(47, 123, 255, 0.12);
-  --accent-foreground: var(--naza-white);
-  --destructive: #ff3b5c;
-  --border: var(--naza-line);
-  --input: rgba(255, 255, 255, 0.12);
-  --ring: var(--naza-blue2);
-  --success: #25d366;   /* verde do site (botão WhatsApp) = confirmado */
-  --warning: #f5b740;   /* pendente */
+  --secondary: var(--naza-bone);
+  --secondary-foreground: var(--naza-ink);
+  --muted: var(--naza-canvas);
+  --muted-foreground: var(--naza-ink-soft);
+  --accent: var(--naza-violet-tint);
+  --accent-foreground: var(--naza-ink);
+  --destructive: #c7334f;
+  --border: var(--naza-fog);
+  --input: var(--naza-control-line);
+  --ring: var(--naza-violet);
+
+  /* status: cor sólida (ícones/pontos) + par tingido para texto (≥4,5:1) */
+  --success: #00bb76;
+  --success-ink: #00754f;
+  --success-tint: #e6f8f0;
+  --warning: #f5b740;
+  --warning-ink: #8a5a00;
+  --warning-tint: #fdf3e0;
+  --danger-ink: #b82a46;
+  --danger-tint: #fdecef;
+  --info-ink: #1a6fa0;
+  --info-tint: #e4f4fc;
 }
 
 @theme inline {
@@ -77,12 +88,22 @@
   --color-ring: var(--ring);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --color-blue2: var(--naza-blue2);
-  --color-deep: var(--naza-deep);
-  --color-bg2: var(--naza-bg2);
-  --font-sans: "Manrope", system-ui, sans-serif;
-  --font-display: "Unbounded", system-ui, sans-serif;
-  --shadow-glow: var(--naza-glow);
+  --color-success-ink: var(--success-ink);
+  --color-success-tint: var(--success-tint);
+  --color-warning-ink: var(--warning-ink);
+  --color-warning-tint: var(--warning-tint);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-tint: var(--danger-tint);
+  --color-info-ink: var(--info-ink);
+  --color-info-tint: var(--info-tint);
+  --color-violet: var(--naza-violet);
+  --color-lavender: var(--naza-lavender);
+  --color-bone: var(--naza-bone);
+  --radius-card: 1.5rem;
+  --radius-section: 2.5rem;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Manrope", "Inter Tight", system-ui, sans-serif;
+  --shadow-elevation: var(--naza-elevation);
 }
 
 @layer base {
@@ -90,19 +111,20 @@
     @apply border-border outline-ring/50;
   }
   html {
-    color-scheme: dark;
+    color-scheme: light;
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    background-image: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(47, 123, 255, 0.18), transparent);
-    background-repeat: no-repeat;
+    letter-spacing: -0.011em;
   }
+  /* títulos: Manrope peso 400 (sem negrito), tracking negativo */
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.01em;
+    font-weight: 400;
+    letter-spacing: -0.03em;
   }
   ::selection {
-    background: var(--naza-blue);
-    color: #fff;
+    background: var(--naza-violet-tint);
+    color: var(--naza-ink);
   }
 }

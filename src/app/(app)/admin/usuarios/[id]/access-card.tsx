@@ -81,7 +81,7 @@ export function AccessCard({
           <Label>Senha</Label>
           {password ? (
             <div className="space-y-2">
-              <p className="rounded-lg border bg-white/5 p-3 text-center font-mono text-lg tracking-wider">{password}</p>
+              <p className="rounded-lg bg-muted p-3 text-center font-mono text-lg tracking-wider">{password}</p>
               <p className="text-xs text-muted-foreground">Esta senha só aparece agora.</p>
               <Button
                 variant="outline"

@@ -15,6 +15,19 @@ export function phoneDigits(v: string) {
   return d.slice(0, 11);
 }
 
+/**
+ * Mesmo telefone? Tolera o 9º dígito: o WhatsApp (Meta e Evolution) às vezes
+ * identifica celulares brasileiros antigos sem o 9 — (19) 9 9999-9999 chega
+ * como 551999999999.
+ */
+export function samePhone(a: string, b: string) {
+  const x = phoneDigits(a);
+  const y = phoneDigits(b);
+  if (x === y) return true;
+  const drop9 = (d: string) => (d.length === 11 && d[2] === "9" ? d.slice(0, 2) + d.slice(3) : d);
+  return x.length >= 10 && drop9(x) === drop9(y);
+}
+
 /** Formata progressivamente (serve para a máscara enquanto digita). */
 export function formatPhoneBR(v: string) {
   const d = phoneDigits(v);

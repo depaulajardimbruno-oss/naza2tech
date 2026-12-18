@@ -17,7 +17,7 @@ function NativeSelect({ className, children, ...props }: React.ComponentProps<"s
     <div className="relative">
       <select
         className={cn(
-          "h-9 w-full appearance-none rounded-lg border border-input bg-white/5 pl-3 pr-8 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 [color-scheme:dark] [&_option]:bg-bg2 [&_option]:text-foreground [&_optgroup]:bg-bg2 [&_optgroup]:text-muted-foreground",
+          "h-10 w-full appearance-none rounded-lg border border-input bg-card pl-3 pr-8 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/35 disabled:opacity-50 [&_option]:bg-card [&_option]:text-foreground [&_optgroup]:bg-card [&_optgroup]:text-muted-foreground",
           className
         )}
         {...props}

@@ -15,8 +15,16 @@ import { SubmitButton } from "@/components/forms/submit-button";
 /**
  * `id` = ministry_members.id para quem já é da equipe;
  * `p:<profileId>` para pessoa de fora (só ADM) — ao escalar, ela entra na equipe.
+ * `unavailable` = motivo, quando a pessoa marcou que não pode neste evento (vai para o grupo "Indisponíveis").
  */
-export type MemberOption = { id: string; name: string; defaultRoleId: string | null; outside?: boolean };
+export type MemberOption = {
+  id: string;
+  profileId: string;
+  name: string;
+  defaultRoleId: string | null;
+  outside?: boolean;
+  unavailable?: string;
+};
 
 export function AssignForm({
   ministryId,
@@ -71,15 +79,26 @@ export function AssignForm({
         <option value="" disabled>
           Pessoa…
         </option>
-        <optgroup label="Equipe">
+        <optgroup label="Disponíveis">
           {members
-            .filter((m) => !m.outside)
+            .filter((m) => !m.outside && !m.unavailable)
             .map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
               </option>
             ))}
         </optgroup>
+        {members.some((m) => !m.outside && m.unavailable) && (
+          <optgroup label="Indisponíveis">
+            {members
+              .filter((m) => !m.outside && m.unavailable)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} — {m.unavailable}
+                </option>
+              ))}
+          </optgroup>
+        )}
         {members.some((m) => m.outside) && (
           <optgroup label="Outras pessoas (entram na equipe)">
             {members
@@ -87,6 +106,7 @@ export function AssignForm({
               .map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
+                  {m.unavailable ? ` — indisponível: ${m.unavailable}` : ""}
                 </option>
               ))}
           </optgroup>

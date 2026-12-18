@@ -52,7 +52,7 @@ export function RespondButtons({ scheduleId, status }: { scheduleId: string; sta
         <form action={action}>
           <input type="hidden" name="schedule_id" value={scheduleId} />
           <input type="hidden" name="status" value="confirmado" />
-          <SubmitButton size="sm" className="bg-success text-white hover:bg-success/90">
+          <SubmitButton size="sm" className="bg-success-ink text-primary-foreground hover:bg-success-ink/90">
             <CheckIcon /> Confirmar
           </SubmitButton>
         </form>

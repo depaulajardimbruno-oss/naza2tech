@@ -19,7 +19,12 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseLoginId, phoneToLoginEmail } from "@/lib/login-id";
 
-export type AuthState = { error?: string; ok?: string };
+export type AuthState = {
+  error?: string;
+  ok?: string;
+  /** Campos (não sensíveis) devolvidos no erro para o formulário não perder o que foi digitado. */
+  values?: Record<string, string>;
+};
 
 // O Supabase Auth só responde em inglês; traduzimos os erros que o usuário pode ver.
 function translateAuthError(message: string): string {
@@ -59,13 +64,14 @@ async function resolveLoginEmail(raw: string): Promise<{ email: string } | { err
 }
 
 export async function signIn(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const values = { login: String(formData.get("login") ?? "") }; // repreenche o campo em caso de erro
   const parsed = loginSchema.safeParse({
     login: formData.get("login"),
     password: formData.get("password"),
   });
-  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (!parsed.success) return { error: parsed.error.issues[0].message, values };
   const resolved = await resolveLoginEmail(parsed.data.login);
-  if ("error" in resolved) return resolved;
+  if ("error" in resolved) return { error: resolved.error, values };
 
   const supabase = await createClient();
   const { data: auth, error } = await supabase.auth.signInWithPassword({
@@ -77,10 +83,13 @@ export async function signIn(_prev: AuthState, formData: FormData): Promise<Auth
     const { data: profile } = await supabase.from("profiles").select("active").eq("id", auth.user.id).single();
     if (profile && !profile.active) {
       await supabase.auth.signOut();
-      return { error: "Seu acesso está desativado. Fale com o administrador ou com o líder do seu ministério." };
+      return {
+        error: "Seu acesso está desativado. Fale com o administrador ou com o líder do seu ministério.",
+        values,
+      };
     }
   }
-  if (error) return { error: translateAuthError(error.message) };
+  if (error) return { error: translateAuthError(error.message), values };
 
   const next = String(formData.get("next") ?? "") || "/dashboard";
   redirect(next.startsWith("/") ? next : "/dashboard");
@@ -98,6 +107,12 @@ const signUpSchema = z
   .refine((v) => v.password === v.password_confirm, { message: "As senhas não conferem." });
 
 export async function signUp(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  // O React limpa o formulário após a action; devolvemos os campos para repreencher em caso de erro.
+  const values = {
+    full_name: String(formData.get("full_name") ?? ""),
+    phone: String(formData.get("phone") ?? ""),
+    email: String(formData.get("email") ?? ""),
+  };
   const parsed = signUpSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -105,7 +120,7 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
     full_name: formData.get("full_name"),
     phone: formData.get("phone"),
   });
-  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (!parsed.success) return { error: parsed.error.issues[0].message, values };
 
   const origin = (await headers()).get("origin") ?? "";
   const supabase = await createClient();
@@ -118,7 +133,7 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
       emailRedirectTo: `${origin}/auth/callback`,
     },
   });
-  if (error) return { error: translateAuthError(error.message) };
+  if (error) return { error: translateAuthError(error.message), values };
 
   // Se a confirmação de e-mail estiver desligada no Supabase, já há sessão.
   if (data.session) redirect("/dashboard");

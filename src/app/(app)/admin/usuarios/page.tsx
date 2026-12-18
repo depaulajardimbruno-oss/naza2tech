@@ -58,7 +58,7 @@ export default async function UsuariosPage({ searchParams }: PageProps<"/admin/u
         <NewUserDialog ministries={ministries ?? []} canSetRoles enabled={canCreate} />
       </PageHeader>
       {!canCreate && (
-        <p className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+        <p className="mb-4 rounded-lg bg-warning-tint p-3 text-sm text-warning-ink">
           Para criar usuários pelo painel, falta a variável <code>SUPABASE_SERVICE_ROLE_KEY</code> na Vercel. Situação: {adminKeyStatus()}.
         </p>
       )}
@@ -85,10 +85,11 @@ export default async function UsuariosPage({ searchParams }: PageProps<"/admin/u
           {filtered.map((u) => (
             <TableRow key={u.id}>
               <TableCell className="font-medium">
-                <Link href={`/admin/usuarios/${u.id}`} className="hover:text-blue2 hover:underline">
+                <Link href={`/admin/usuarios/${u.id}`} className="hover:underline underline-offset-4">
                   {u.full_name || "(sem nome)"}
                 </Link>{" "}
                 {u.id === s.userId && <Badge variant="outline">você</Badge>}
+                {u.role_global === "secretaria" && <Badge>Secretaria</Badge>}
               </TableCell>
               <TableCell className="text-muted-foreground">
                 {displayEmail(u.email)}

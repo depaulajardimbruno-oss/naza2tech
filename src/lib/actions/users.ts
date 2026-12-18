@@ -25,6 +25,18 @@ export async function setUserAdmin(profileId: string, isAdmin: boolean): Promise
   return { ok: "Perfil atualizado." };
 }
 
+/** Papel geral: voluntário (user), Secretaria (agenda da igreja e pedidos de apoio) ou ADM. */
+export async function setUserRole(profileId: string, role: "user" | "secretaria" | "admin"): Promise<ActionState> {
+  const s = await requireAdmin();
+  if (!["user", "secretaria", "admin"].includes(role)) return { error: "Papel inválido." };
+  if (profileId === s.userId && role !== "admin") return { error: "Você não pode remover seu próprio acesso de administrador." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("profiles").update({ role_global: role }).eq("id", profileId);
+  if (error) return { error: friendlyError(error.message) };
+  revalidatePath("/admin/usuarios", "layout");
+  return { ok: role === "secretaria" ? "Agora é Secretaria." : role === "admin" ? "Agora é administrador." : "Agora é voluntário." };
+}
+
 export async function setUserActive(profileId: string, active: boolean): Promise<ActionState> {
   const s = await requireAdmin();
   if (profileId === s.userId && !active) return { error: "Você não pode desativar a si mesmo." };

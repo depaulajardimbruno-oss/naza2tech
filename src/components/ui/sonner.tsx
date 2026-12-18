@@ -7,7 +7,7 @@ function Toaster(props: ToasterProps) {
       position="top-center"
       richColors
       closeButton
-      theme="dark"
+      theme="light"
       // whitespace-pre-line: mensagens com várias linhas (ex.: lista do que impede uma exclusão)
       toastOptions={{ classNames: { title: "whitespace-pre-line" } }}
       {...props}
